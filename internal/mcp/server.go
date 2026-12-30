@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/danicat/mcp-app-kit/mcpui"
+	"github.com/danicat/tabby/internal/backend"
+	"github.com/danicat/tabby/internal/store"
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	maxSubscriptionsPerSession = 128
+	maxTotalSubscriptions      = 1024
+)
+
+// Server exposes Tabby over MCP (stdio and Streamable HTTP).
+type Server struct {
+	srv         *sdkmcp.Server
+	repo        store.Repository
+	backend     backend.Backend
+	orch        Orchestrator
+	appHTML     []byte
+	appHTMLPath string
+	uploadDir   string
+
+	settingsRev atomic.Uint64
+
+	subMu sync.Mutex
+	subs  map[*sdkmcp.ServerSession]map[string]struct{}
+
+	uploadMu     sync.Mutex
+	uploads      map[string]*stagedUpload
+	uploadReaper *time.Timer
+	uploadClosed bool
+}
+
+// New constructs a single-board Tabby MCP server with 5 model-visible tools,
+// 3 app-only transport tools, 2 subscribable core resources, 0 prompts, and
+// the ui://tabby/app.html MCP App resource.
+func New(cfg Config) (*Server, error) {
+	if cfg.Repo == nil {
+		return nil, errors.New("mcp server requires a non-nil repository")
+	}
+	if cfg.Backend == nil {
+		return nil, errors.New("mcp server requires a non-nil backend")
+	}
+	version := strings.TrimSpace(cfg.Version)
+	if version == "" {
+		version = "dev"
+	}
+
+	s := &Server{
+		repo:        cfg.Repo,
+		backend:     cfg.Backend,
+		orch:        cfg.Orchestrator,
+		appHTML:     cfg.AppHTML,
+		appHTMLPath: strings.TrimSpace(cfg.AppHTMLPath),
+		uploadDir:   strings.TrimSpace(cfg.UploadDir),
+		subs:        make(map[*sdkmcp.ServerSession]map[string]struct{}),
+		uploads:     make(map[string]*stagedUpload),
+	}
+	s.settingsRev.Store(1)
+
+	// Explicitly pass an empty ServerCapabilities struct so deprecated
+	// notifications/message logging (SEP-2577) is never advertised.
+	s.srv = sdkmcp.NewServer(
+		&sdkmcp.Implementation{Name: "tabby", Version: version},
+		&sdkmcp.ServerOptions{
+			Capabilities:       &sdkmcp.ServerCapabilities{},
+			SubscribeHandler:   s.handleSubscribe,
+			UnsubscribeHandler: s.handleUnsubscribe,
+		},
+	)
+
+	if err := s.registerUIResource(); err != nil {
+		return nil, err
+	}
+	if err := s.registerTools(); err != nil {
+		return nil, err
+	}
+	s.registerResources()
+
+	return s, nil
+}
+
+// MCPServer returns the underlying official MCP Go SDK server.
+func (s *Server) MCPServer() *sdkmcp.Server { return s.srv }
+
+// SetOrchestrator attaches an orchestrator created after server construction.
+func (s *Server) SetOrchestrator(o Orchestrator) { s.orch = o }
+
+// Close cleans up any in-flight staged upload temp files.
+func (s *Server) Close() error {
+	s.uploadMu.Lock()
+	s.uploadClosed = true
+	if s.uploadReaper != nil {
+		s.uploadReaper.Stop()
+		s.uploadReaper = nil
+	}
+	paths := make([]string, 0, len(s.uploads))
+	for id, st := range s.uploads {
+		paths = append(paths, st.path)
+		delete(s.uploads, id)
+	}
+	s.uploadMu.Unlock()
+	for _, p := range paths {
+		_ = os.Remove(p)
+	}
+	return nil
+}
+
+// StreamableHTTPHandler returns an http.Handler implementing MCP Streamable HTTP
+// protected against cross-origin browser requests.
+func (s *Server) StreamableHTTPHandler() http.Handler {
+	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
+		return s.srv
+	}, nil)
+	return http.NewCrossOriginProtection().Handler(handler)
+}
+
+func (s *Server) registerUIResource() error {
+	return mcpui.AddUIResourceFunc(
+		s.srv,
+		AppResourceURI,
+		"Tabby",
+		s.loadAppHTML,
+		mcpui.ResourceMetaOptions{
+			PrefersBorder: new(false),
+		},
+	)
+}
+
+func (s *Server) loadAppHTML(_ context.Context) ([]byte, error) {
+	if s.appHTMLPath != "" {
+		raw, err := os.ReadFile(s.appHTMLPath)
+		if err != nil {
+			return nil, fmt.Errorf("read TABBY_APP_HTML %q: %w", s.appHTMLPath, err)
+		}
+		if len(raw) == 0 {
+			return nil, fmt.Errorf("TABBY_APP_HTML %q is empty", s.appHTMLPath)
+		}
+		return raw, nil
+	}
+	if len(s.appHTML) == 0 {
+		return nil, errors.New("embedded Tabby UI HTML is empty; rebuild ui/dist/app.html before running")
+	}
+	return s.appHTML, nil
+}
+
+func (s *Server) registerTools() error {
+	openMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
+		ResourceURI: AppResourceURI,
+		Visibility:  []string{"model", "app"},
+		Entrypoints: []mcpui.Entrypoint{
+			{Type: "global", Title: "Tabby"},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("build open_tabby metadata: %w", err)
+	}
+	modelAppMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
+		Visibility: []string{"model", "app"},
+	})
+	if err != nil {
+		return fmt.Errorf("build tool metadata: %w", err)
+	}
+	appOnlyMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
+		Visibility: []string{"app"},
+	})
+	if err != nil {
+		return fmt.Errorf("build app-only tool metadata: %w", err)
+	}
+
+	// 5 model-visible tools.
+	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+		Name:        "open_tabby",
+		Title:       "Tabby",
+		Description: "Open the Tabby board UI (optionally focused on card_id) and return the board, cards, workspaces, workflows, tags, attention queue, and live runs.",
+		Meta:        openMeta,
+	}, s.handleOpenTabby)
+
+	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+		Name:        "tabby_query",
+		Description: "Read Tabby state with readable text and structured data. Views: board (columns, attention queue, live runs, and filtered or paged cards), card (full card description, facts, media, and event history), and runs (active automated runs and live worker logs by run_id or card_id).",
+		Meta:        modelAppMeta,
+	}, s.handleQuery)
+
+	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+		Name:        "tabby_card",
+		Description: "Manage Tabby cards. Actions: create, update, move, reorder, archive, unarchive, archive_column (marks_done columns only), delete, clear_column, cancel_run, and retry_run.",
+		Meta:        modelAppMeta,
+	}, s.handleCard)
+
+	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+		Name:        "tabby_note",
+		Description: "Append a comment or file attachment to a Tabby card via body, media_base64 (inline payload up to 5 MiB), media_path (local file streamed from disk), or media_blob_ids.",
+		Meta:        modelAppMeta,
+	}, s.handleNote)
+
+	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+		Name:        "tabby_config",
+		Description: "Read or configure Tabby settings, columns, workflows, tags, and backend health. Actions: get, update (theme, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, and delete_tag.",
+		Meta:        modelAppMeta,
+	}, s.handleConfig)
+
+	// 4 app-only transport tools (visibility: ["app"] + io.modelcontextprotocol/ui session gate).
+	mcpui.AddAppTool(s.srv, &sdkmcp.Tool{
+		Name:        "app_sync",
+		Description: "Poll revision-gated board and settings deltas for the open Tabby UI.",
+		Meta:        appOnlyMeta,
+	}, s.handleAppSync)
+
+	mcpui.AddAppTool(s.srv, &sdkmcp.Tool{
+		Name:        "app_fetch_media",
+		Description: "Stream chunks of an attached file blob for inline rendering in the Tabby UI.",
+		Meta:        appOnlyMeta,
+	}, s.handleAppFetchMedia)
+
+	mcpui.AddAppTool(s.srv, &sdkmcp.Tool{
+		Name:        "app_upload_media",
+		Description: "Upload a file attachment in chunks from the Tabby UI and return a verified MediaRef.",
+		Meta:        appOnlyMeta,
+	}, s.handleAppUploadMedia)
+
+	mcpui.AddAppTool(s.srv, &sdkmcp.Tool{
+		Name:        "app_save_media",
+		Description: "Save an attached file blob to the user's chosen $HOME-confined directory and return the saved file path.",
+		Meta:        appOnlyMeta,
+	}, s.handleAppSaveMedia)
+
+	mcpui.AddAppTool(s.srv, &sdkmcp.Tool{
+		Name:        "app_list_dirs",
+		Description: "Browse subdirectories inside the user's home directory for selecting a save destination in the Tabby UI.",
+		Meta:        appOnlyMeta,
+	}, s.handleAppListDirs)
+
+	return nil
+}
+
+func (s *Server) pruneClosedSessionsLocked() {
+	if len(s.subs) == 0 {
+		return
+	}
+	live := make(map[*sdkmcp.ServerSession]struct{})
+	for sess := range s.srv.Sessions() {
+		live[sess] = struct{}{}
+	}
+	for sess := range s.subs {
+		if _, ok := live[sess]; !ok {
+			delete(s.subs, sess)
+		}
+	}
+}
+
+func (s *Server) totalSubscriptionsLocked() int {
+	total := 0
+	for _, set := range s.subs {
+		total += len(set)
+	}
+	return total
+}
+
+func (s *Server) handleSubscribe(ctx context.Context, req *sdkmcp.SubscribeRequest) error {
+	uri := req.Params.URI
+	if !isValidResourceURI(uri) {
+		return fmt.Errorf("cannot subscribe to unknown resource %q", uri)
+	}
+	if cardID, ok := parseCardResourceURI(uri); ok {
+		if _, err := s.repo.GetCard(ctx, cardID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return sdkmcp.ResourceNotFoundError(uri)
+			}
+			return err
+		}
+	}
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	s.pruneClosedSessionsLocked()
+	if req.Session != nil {
+		set := s.subs[req.Session]
+		if _, exists := set[uri]; exists {
+			return nil
+		}
+		if len(set) >= maxSubscriptionsPerSession {
+			return fmt.Errorf("subscription limit reached (%d per session)", maxSubscriptionsPerSession)
+		}
+		if s.totalSubscriptionsLocked() >= maxTotalSubscriptions {
+			return fmt.Errorf("global subscription limit reached (%d)", maxTotalSubscriptions)
+		}
+		if set == nil {
+			set = make(map[string]struct{})
+			s.subs[req.Session] = set
+		}
+		set[uri] = struct{}{}
+	}
+	return nil
+}
+
+func (s *Server) handleUnsubscribe(_ context.Context, req *sdkmcp.UnsubscribeRequest) error {
+	uri := req.Params.URI
+	s.subMu.Lock()
+	if req.Session != nil {
+		if set := s.subs[req.Session]; set != nil {
+			delete(set, uri)
+			if len(set) == 0 {
+				delete(s.subs, req.Session)
+			}
+		}
+	}
+	s.pruneClosedSessionsLocked()
+	s.subMu.Unlock()
+	return nil
+}
+
+// OnOrchestratorChange notifies subscribed MCP clients when the embedded
+// orchestrator mutates the board. Safe to pass directly as runtime.Config.OnChange.
+func (s *Server) OnOrchestratorChange() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	s.notifyResources(ctx)
+}
+
+func (s *Server) notifyBoardChanged(ctx context.Context, cardIDs ...string) {
+	s.notifyResources(ctx, cardIDs...)
+	if s.orch != nil {
+		s.orch.Notify()
+	}
+}
+
+func (s *Server) notifyResources(ctx context.Context, cardIDs ...string) {
+	uris := []string{"tabby://board"}
+	if len(cardIDs) > 0 {
+		seen := make(map[string]struct{}, len(cardIDs))
+		for _, id := range cardIDs {
+			if id != "" {
+				uri := "tabby://cards/" + id
+				if _, ok := seen[uri]; !ok {
+					seen[uri] = struct{}{}
+					uris = append(uris, uri)
+				}
+			}
+		}
+	} else {
+		const prefix = "tabby://cards/"
+		seen := make(map[string]struct{})
+		s.subMu.Lock()
+		s.pruneClosedSessionsLocked()
+		for _, set := range s.subs {
+			for uri := range set {
+				if strings.HasPrefix(uri, prefix) {
+					if _, ok := seen[uri]; !ok {
+						seen[uri] = struct{}{}
+						uris = append(uris, uri)
+					}
+				}
+			}
+		}
+		s.subMu.Unlock()
+	}
+	for _, uri := range uris {
+		if ctx.Err() != nil {
+			break
+		}
+		_ = s.srv.ResourceUpdated(ctx, &sdkmcp.ResourceUpdatedNotificationParams{URI: uri})
+	}
+}

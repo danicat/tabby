@@ -1,0 +1,19 @@
+{
+  "name": "tabby",
+  "version": "0.1.0",
+  "displayName": "Tabby",
+  "description": "Personal Kanban board for Antigravity that runs fresh, isolated coding agents on each task with flexible manual and automatic columns and real verification gates.",
+  "author": {
+    "name": "Daniela Petruzalek",
+    "url": "https://danicat.dev"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/danicat/tabby",
+  "logo": "assets/logo.svg",
+  "keywords": ["kanban", "agile", "mcp-app", "agents"],
+  "suggestedPrompts": [
+    "Open my task board and help me add my project folders",
+    "Turn this rough feature idea into a task card with clear acceptance criteria",
+    "Show me what is running or waiting for my approval on my task board"
+  ]
+}

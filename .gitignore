@@ -1,0 +1,12 @@
+# Binaries & build outputs
+bin/tabby
+bin/tabby.exe
+ui/node_modules
+# Keep embedded single-file UI bundles tracked so Windows Go-only CI compiles without Node.
+ui/dist/*
+!ui/dist/app.html
+ui/.qa-screenshots/
+.godoctor/
+/dist/
+*.log
+.DS_Store

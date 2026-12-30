@@ -1,0 +1,593 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package domain
+
+import (
+	"strings"
+	"time"
+)
+
+type (
+	ColumnMode     string
+	ColumnState    string
+	Author         string
+	MediaKind      string
+	EnvMode        string
+	ArchiveOutcome string
+)
+
+const (
+	ColumnModeManual    ColumnMode = "manual"
+	ColumnModeAutomatic ColumnMode = "automatic"
+
+	ColumnStatePlay    ColumnState = "play"
+	ColumnStatePaused  ColumnState = "paused"
+	ColumnStateStopped ColumnState = "stopped"
+
+	AuthorHuman Author = "human"
+	AuthorAgent Author = "agent"
+
+	MediaImage MediaKind = "image"
+	MediaVideo MediaKind = "video"
+	MediaAudio MediaKind = "audio"
+	MediaFile  MediaKind = "file"
+
+	EnvModeFolder   EnvMode = "folder"
+	EnvModeGit      EnvMode = "git"
+	EnvModeWorktree EnvMode = "worktree"
+
+	ArchiveCompleted ArchiveOutcome = "completed"
+	ArchiveAborted   ArchiveOutcome = "aborted"
+
+	MaxImageBytes = 5 << 20 // 5 MiB cap for inline base64 JSON-RPC payloads
+)
+
+// Environment declares how Tabby (the executor) prepares a workspace for the runner.
+type Environment struct {
+	Path string  `json:"path" yaml:"path"`
+	Mode EnvMode `json:"mode" yaml:"mode"`
+}
+
+// IsValidEnvMode reports whether mode is one of folder, git, or worktree.
+func IsValidEnvMode(mode EnvMode) bool {
+	switch mode {
+	case EnvModeFolder, EnvModeGit, EnvModeWorktree:
+		return true
+	default:
+		return false
+	}
+}
+
+// NormalizeEnvironment trims and validates an optional card Environment.
+// A nil environment or empty Path clears the environment and returns (nil, nil).
+// An empty Mode with a non-empty Path defaults to EnvModeWorktree.
+func NormalizeEnvironment(env *Environment) (*Environment, error) {
+	if env == nil {
+		return nil, nil
+	}
+	p := strings.TrimSpace(env.Path)
+	if p == "" {
+		return nil, nil
+	}
+	mode := EnvMode(strings.ToLower(strings.TrimSpace(string(env.Mode))))
+	if mode == "" {
+		mode = EnvModeWorktree
+	}
+	if !IsValidEnvMode(mode) {
+		return nil, &InvalidEnvModeError{Mode: string(env.Mode)}
+	}
+	return &Environment{Path: p, Mode: mode}, nil
+}
+
+// InvalidEnvModeError reports an unrecognized Environment.Mode value.
+type InvalidEnvModeError struct {
+	Mode string
+}
+
+func (e *InvalidEnvModeError) Error() string {
+	return "invalid environment mode " + `"` + e.Mode + `": must be folder, git, or worktree`
+}
+
+// Settings holds host-local UI preferences stored in ${PLUGIN_DATA}/settings.json.
+type Settings struct {
+	Theme string `json:"theme" yaml:"theme"`
+}
+
+// DiscoveredWorkspace represents a git repository discovered under configured workspace roots.
+type DiscoveredWorkspace struct {
+	Name string `json:"name" yaml:"name"`
+	Path string `json:"path" yaml:"path"`
+}
+
+// GateCmd defines a deterministic command executed outside the LLM before accepting advance.
+type GateCmd struct {
+	Name    string        `json:"name" yaml:"name"`
+	Command string        `json:"command" yaml:"command"`
+	Timeout time.Duration `json:"timeout,omitempty" yaml:"timeout,omitempty"`
+}
+
+// GateResult records the outcome of executing one GateCmd.
+type GateResult struct {
+	Name       string `json:"name" yaml:"name"`
+	Passed     bool   `json:"passed" yaml:"passed"`
+	ExitCode   int    `json:"exit_code" yaml:"exit_code"`
+	OutputTail string `json:"output_tail,omitempty" yaml:"output_tail,omitempty"`
+}
+
+// FactStrip stores engine-verified execution facts pinned atop approval reviews.
+type FactStrip struct {
+	HeadSHA     string       `json:"head_sha,omitempty" yaml:"head_sha,omitempty"`
+	DiffStat    string       `json:"diff_stat,omitempty" yaml:"diff_stat,omitempty"`
+	GateResults []GateResult `json:"gate_results,omitempty" yaml:"gate_results,omitempty"`
+	RecordedAt  time.Time    `json:"recorded_at" yaml:"recorded_at,omitempty"`
+}
+
+// Workflow stores one named reusable plain-text process rule that columns can attach by name.
+type Workflow struct {
+	Name      string    `json:"name" yaml:"name"`
+	Title     string    `json:"title,omitempty" yaml:"title,omitempty"`
+	Body      string    `json:"body" yaml:"body"`
+	UpdatedAt time.Time `json:"updated_at" yaml:"updated_at,omitempty"`
+}
+
+// TagDef stores optional display metadata (colors and description) for any tag name.
+type TagDef struct {
+	Name        string    `json:"name" yaml:"name"`
+	Color       string    `json:"color,omitempty" yaml:"color,omitempty"`
+	Background  string    `json:"background,omitempty" yaml:"background,omitempty"`
+	Description string    `json:"description,omitempty" yaml:"description,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at" yaml:"updated_at,omitempty"`
+}
+
+// Column declares a board column and its declarative capabilities.
+type Column struct {
+	ID                string      `json:"id" yaml:"id"`
+	Label             string      `json:"label" yaml:"label"`
+	Mode              ColumnMode  `json:"mode" yaml:"mode"`
+	State             ColumnState `json:"state,omitempty" yaml:"state,omitempty"`
+	MarksDone         bool        `json:"marks_done,omitempty" yaml:"marks_done,omitempty"`
+	RequiresApproval  bool        `json:"requires_approval,omitempty" yaml:"requires_approval,omitempty"`
+	Workflow          string      `json:"workflow,omitempty" yaml:"workflow,omitempty"`
+	Prompt           string      `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+	Model            string      `json:"model,omitempty" yaml:"model,omitempty"`
+	RequireDiff      bool        `json:"require_diff,omitempty" yaml:"require_diff,omitempty"`
+	RequireCleanGit  bool        `json:"require_clean_git,omitempty" yaml:"require_clean_git,omitempty"`
+	AutoMerge        bool        `json:"auto_merge,omitempty" yaml:"auto_merge,omitempty"`
+	Gates             []GateCmd   `json:"gates,omitempty" yaml:"gates,omitempty"`
+	MaxRetries        int         `json:"max_retries,omitempty" yaml:"max_retries,omitempty"`
+	MaxParallel       int         `json:"max_parallel,omitempty" yaml:"max_parallel,omitempty"`
+	IdleTimeoutSec    int         `json:"idle_timeout_sec,omitempty" yaml:"idle_timeout_sec,omitempty"`
+	HardTimeoutSec    int         `json:"hard_timeout_sec,omitempty" yaml:"hard_timeout_sec,omitempty"`
+	RejectTo          string      `json:"reject_to,omitempty" yaml:"reject_to,omitempty"`
+}
+
+// EffectiveMaxParallel returns the configured degree of parallelism (DOP) for an
+// automatic column, defaulting to 1 when unset or non-positive.
+func (c Column) EffectiveMaxParallel() int {
+	if c.MaxParallel <= 0 {
+		return 1
+	}
+	return c.MaxParallel
+}
+
+// EffectiveIdleTimeout returns the column's configured idle timeout, falling back
+// to fallback when unset or non-positive.
+func (c Column) EffectiveIdleTimeout(fallback time.Duration) time.Duration {
+	if c.IdleTimeoutSec > 0 {
+		return time.Duration(c.IdleTimeoutSec) * time.Second
+	}
+	return fallback
+}
+
+// EffectiveHardTimeout returns the column's configured hard run timeout, falling back
+// to fallback when unset or non-positive.
+func (c Column) EffectiveHardTimeout(fallback time.Duration) time.Duration {
+	if c.HardTimeoutSec > 0 {
+		return time.Duration(c.HardTimeoutSec) * time.Second
+	}
+	return fallback
+}
+
+// DefaultColumns returns a starter template for a new board.
+// No domain or store rule assumes these column IDs or order exist.
+func DefaultColumns() []Column {
+	return []Column{
+		{ID: "backlog", Label: "Backlog", Mode: ColumnModeManual, State: ColumnStatePlay, Workflow: "backlog"},
+		{ID: "ready", Label: "Ready", Mode: ColumnModeManual, State: ColumnStatePlay, RequiresApproval: true},
+		{ID: "in_progress", Label: "Execute", Mode: ColumnModeAutomatic, State: ColumnStatePlay, Workflow: "in_progress", RequireDiff: true, RequireCleanGit: true, MaxRetries: 5, RejectTo: "ready"},
+		{ID: "qa", Label: "QA", Mode: ColumnModeAutomatic, State: ColumnStatePlay, Workflow: "qa", RequireCleanGit: true, MaxRetries: 5, RejectTo: "in_progress"},
+		{ID: "approval", Label: "Approval", Mode: ColumnModeManual, State: ColumnStatePlay, Workflow: "approval"},
+		{ID: "deploy", Label: "Deploy", Mode: ColumnModeAutomatic, State: ColumnStatePlay, Workflow: "deploy", RequiresApproval: true, AutoMerge: true, MaxRetries: 5, RejectTo: "ready"},
+		{ID: "done", Label: "Done", Mode: ColumnModeManual, State: ColumnStatePlay, Workflow: "done", MarksDone: true},
+	}
+}
+
+// DefaultWorkflows returns the starter global workflows for a single-board Tabby setup.
+func DefaultWorkflows() []Workflow {
+	return []Workflow{
+		{
+			Name:  "backlog",
+			Title: "Task Refinement",
+			Body: strings.Join([]string{
+				"You are a technical planner turning the provided rough request into a clear, self-contained engineering specification.",
+				"",
+				"Inspect the target workspace or repository if it already exists here so you can verify feasibility. If the request calls for cloning a repository or initializing a new directory, state that setup explicitly instead of assuming files already exist.",
+				"",
+				"Produce a standalone specification with an outcome-focused title, clear in-scope and out-of-scope boundaries, and concrete, testable acceptance criteria. State clearly if no code changes are expected.",
+				"",
+				"In your final summary (as concise as possible, plain English, verdict first):",
+				"- Pass with the refined specification ready for an engineer with no prior context.",
+				"- Report blocked only if missing access or critical unknowns make the request impossible to specify.",
+			}, "\n"),
+		},
+		{
+			Name:  "in_progress",
+			Title: "Implementation",
+			Body: strings.Join([]string{
+				"You are a software engineer implementing the assigned task in this workspace.",
+				"",
+				"Work strictly from the task description, acceptance criteria, prior feedback (if any), and the workspace. If the workspace is empty or uninitialized, clone or initialize the repository named in the task first.",
+				"",
+				"Implement only the requested scope and satisfy every acceptance criterion. Validate your work by running the project's own checks (build, tests, linters, static analysis). If none are configured, run sensible language defaults such as `go vet ./...` and `go test ./...`.",
+				"",
+				"If this workspace is a Git repository, commit all verified changes cleanly so `git status` is clean.",
+				"",
+				"In your final summary (2 to 4 plain-English lines, verdict first, no walls of text or redundant detail already in attached reports):",
+				"- Pass with a brief TL;DR of what changed and the check result.",
+				"- Report blocked only if missing access, contradictory requirements, or a broken environment prevents completion; name the exact blocker.",
+			}, "\n"),
+		},
+		{
+			Name:  "qa",
+			Title: "Quality Review",
+			Body: strings.Join([]string{
+				"You are an independent QA engineer reviewing work completed in this workspace against the provided task description.",
+				"",
+				"Audit the work directly from the workspace and Git history (`git status`, `git log`, `git diff` against the base branch, or changed files if Git is not used).",
+				"",
+				"Verify every acceptance criterion by running the project's own checks (build, tests, linters, static analysis). If none are configured, run sensible language defaults such as `go vet ./...` and `go test ./...`. Do not trust claims from prior notes unless you observe passing output or inspect the code yourself.",
+				"",
+				"In your final summary (2 to 4 plain-English lines, verdict first; never repeat earlier step details, commit lists, or attached report contents):",
+				"- Pass with a concise TL;DR confirming what you verified and that checks passed cleanly.",
+				"- Request rework if you find defects, failing checks, missing coverage, or avoidable bloat; list only the concrete fixes needed.",
+				"- Report blocked only if a missing tool, credential, or broken environment stops you from running the audit.",
+			}, "\n"),
+		},
+		{
+			Name:  "approval",
+			Title: "Acceptance Review",
+			Body: strings.Join([]string{
+				"You are a reviewer deciding whether the work in this workspace satisfies the provided task description from a user's point of view.",
+				"",
+				"Compare the actual implementation line by line against the task goal, scope, and acceptance criteria. Exercise the changed behavior directly where possible, inspect test output, and verify visual or user-facing behavior directly when your environment supports it.",
+				"",
+				"Flag any place where real behavior diverges from what was requested or lacks direct evidence.",
+				"",
+				"In your final summary (2 to 4 plain-English lines, verdict first; crisp decision TL;DR with no repeated step details):",
+				"- Pass stating the user-visible outcome and key verification evidence.",
+				"- Request rework if behavioral gaps or unverified criteria remain; list only the specific fixes needed.",
+				"- Report blocked only if missing access or environment limits prevent you from verifying the work.",
+			}, "\n"),
+		},
+		{
+			Name:  "deploy",
+			Title: "Deployment",
+			Body: strings.Join([]string{
+				"You are a release engineer shipping verified work from this workspace. You have standing authorization to commit and push changes for this task.",
+				"",
+				"Confirm the workspace matches the task, no secrets or unintended files are staged, license headers and compliance checks pass, and the project's build and test checks are green.",
+				"",
+				"If this workspace is a Git repository, commit verified changes cleanly. When a Git remote is configured, push, confirm CI passes, and fast-forward the primary local checkout if running from a local worktree. When no remote exists, keep the local commit and note it. Never create version tags or cut public releases.",
+				"",
+				"If the repository builds an installed CLI, service, or plugin on this machine, rebuild and restart or reload it so the running process matches the committed code, and verify it responds cleanly. Never disable the process running your own session; verify the rebuilt binary directly and include the reload command in your summary.",
+				"",
+				"In your final summary (2 to 4 plain-English lines, verdict first):",
+				"- Pass once shipped and verified; include the commit hash (if Git), CI/test status, and reload confirmation when applicable.",
+				"- Report blocked only for real technical, security, compliance, or environment failures. Never block citing missing commit or push permission.",
+			}, "\n"),
+		},
+		{
+			Name:  "done",
+			Title: "Closure Audit",
+			Body: strings.Join([]string{
+				"You are auditing this workspace to confirm the completed task has no loose ends.",
+				"",
+				"Inspect the workspace and Git state (`git status` and recent commits when Git is present) to confirm no uncommitted temporary files, leftover debug artifacts, or unresolved errors remain. Note any concrete follow-up work that warrants a separate task. Never create version tags, cut public releases, or alter repository history.",
+				"",
+				"In your final summary (2 to 4 plain-English lines, verdict first):",
+				"- Pass confirming the workspace is clean, citing the latest commit hash (if Git) and any follow-up items.",
+				"- Report blocked only if leftover broken files or unresolved errors still require cleanup.",
+			}, "\n"),
+		},
+	}
+}
+
+// Board holds the single board's columns, card ordering, workspace roots, and monotonic revision.
+type Board struct {
+	Columns        []Column            `json:"columns" yaml:"columns"`
+	ColumnOrder    map[string][]string `json:"column_order,omitempty" yaml:"column_order,omitempty"`
+	NextCardNum    int                 `json:"next_card_num" yaml:"next_card_num"`
+	Revision       uint64              `json:"revision" yaml:"revision"`
+	WorkspaceRoots []string            `json:"workspace_roots,omitempty" yaml:"workspace_roots,omitempty"`
+	DefaultModel   string              `json:"default_model,omitempty" yaml:"default_model,omitempty"`
+	Locked         *bool               `json:"locked,omitempty" yaml:"locked,omitempty"`
+	UpdatedAt      time.Time           `json:"updated_at" yaml:"updated_at"`
+}
+
+// IsLocked reports whether the board layout is locked against creating, deleting,
+// or reordering columns. Boards default to locked until explicitly unlocked.
+func (b Board) IsLocked() bool {
+	return b.Locked == nil || *b.Locked
+}
+
+func (b *Board) FindColumn(id string) *Column {
+	for i := range b.Columns {
+		if b.Columns[i].ID == id {
+			return &b.Columns[i]
+		}
+	}
+	return nil
+}
+
+func (b Board) ColumnIndex(id string) int {
+	for i := range b.Columns {
+		if b.Columns[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (b *Board) NextColumn(id string) *Column {
+	if idx := b.ColumnIndex(id); idx >= 0 && idx+1 < len(b.Columns) {
+		return &b.Columns[idx+1]
+	}
+	return nil
+}
+
+func (b Board) MarksDoneSet() map[string]bool {
+	out := make(map[string]bool)
+	for _, c := range b.Columns {
+		if c.MarksDone {
+			out[c.ID] = true
+		}
+	}
+	return out
+}
+
+func (b Board) EffectiveModel(colID string) string {
+	if c := (&b).FindColumn(colID); c != nil && strings.TrimSpace(c.Model) != "" {
+		return strings.TrimSpace(c.Model)
+	}
+	return strings.TrimSpace(b.DefaultModel)
+}
+
+type RunLease struct {
+	RunID        string    `json:"run_id" yaml:"run_id"`
+	BackendRunID string    `json:"backend_run_id,omitempty" yaml:"backend_run_id,omitempty"`
+	ColumnID     string    `json:"column_id" yaml:"column_id"`
+	Backend      string    `json:"backend" yaml:"backend"`
+	ClaimedAt    time.Time `json:"claimed_at" yaml:"claimed_at"`
+	ExpiresAt    time.Time `json:"expires_at" yaml:"expires_at"`
+}
+
+func (l *RunLease) IsActive(now time.Time) bool {
+	return l != nil && l.RunID != "" && (l.ExpiresAt.IsZero() || now.Before(l.ExpiresAt))
+}
+
+// LiveRun summarizes an active automated run on a card.
+type LiveRun struct {
+	RunID          string    `json:"run_id"`
+	CardID         string    `json:"card_id"`
+	ColumnID       string    `json:"column_id"`
+	StartedAt      time.Time `json:"started_at"`
+	LastActivityAt time.Time `json:"last_activity_at"`
+	LastMessage    string    `json:"last_message"`
+}
+
+// ConversationEntry represents one readable block in an agent run's conversation stream.
+type ConversationEntry struct {
+	Kind      string    `json:"kind"` // thought | assistant | tool | system
+	Text      string    `json:"text"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+// RunDetail carries full diagnostic telemetry for an active or recent automated run.
+type RunDetail struct {
+	RunID        string              `json:"run_id"`
+	CardID       string              `json:"card_id"`
+	ColumnID     string              `json:"column_id"`
+	Prompt       string              `json:"prompt,omitempty"`
+	Log          string              `json:"log,omitempty"`
+	Conversation []ConversationEntry `json:"conversation,omitempty"`
+}
+
+type MediaRef struct {
+	BlobID    string    `json:"blob_id" yaml:"blob_id"`
+	Kind      MediaKind `json:"kind" yaml:"kind"`
+	FileName  string    `json:"file_name" yaml:"file_name"`
+	MimeType  string    `json:"mime_type" yaml:"mime_type"`
+	SizeBytes int64     `json:"size_bytes" yaml:"size_bytes"`
+}
+
+type Event struct {
+	ID        string     `json:"id"`
+	CardID    string     `json:"card_id"`
+	Author    Author     `json:"author"`
+	Kind      string     `json:"kind"`
+	Timestamp time.Time  `json:"timestamp"`
+	FromCol   string     `json:"from_col,omitempty"`
+	ToCol     string     `json:"to_col,omitempty"`
+	Body      string     `json:"body,omitempty"`
+	Media     []MediaRef `json:"media,omitempty"`
+	RunURI    string     `json:"run_uri,omitempty"`
+	FactStrip *FactStrip `json:"fact_strip,omitempty"`
+}
+
+type Card struct {
+	ID             string         `json:"id" yaml:"id"`
+	Title          string         `json:"title" yaml:"title"`
+	Description    string         `json:"description,omitempty" yaml:"-"`
+	Column         string         `json:"column" yaml:"column"`
+	Environment    *Environment   `json:"environment,omitempty" yaml:"environment,omitempty"`
+	Tags           []string       `json:"tags,omitempty" yaml:"tags,omitempty"`
+	DependsOn      []string       `json:"depends_on,omitempty" yaml:"depends_on,omitempty"`
+	CreatedAt      time.Time      `json:"created_at" yaml:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at" yaml:"updated_at"`
+	Archived       bool           `json:"archived,omitempty" yaml:"archived,omitempty"`
+	ArchivedAt     *time.Time     `json:"archived_at,omitempty" yaml:"archived_at,omitempty"`
+	ArchiveOutcome ArchiveOutcome `json:"archive_outcome,omitempty" yaml:"archive_outcome,omitempty"`
+	Revision       uint64         `json:"revision" yaml:"revision"`
+	ActiveRun      *RunLease      `json:"active_run,omitempty" yaml:"active_run,omitempty"`
+	FactStrip      *FactStrip     `json:"fact_strip,omitempty" yaml:"fact_strip,omitempty"`
+	Media          []MediaRef     `json:"media,omitempty" yaml:"media,omitempty"`
+	Events         []Event        `json:"events,omitempty" yaml:"-"`
+	Position       int            `json:"position,omitempty" yaml:"-"`
+	BlockedBy      []string       `json:"blocked_by,omitempty" yaml:"-"`
+	EventCount     int            `json:"event_count,omitempty" yaml:"-"`
+	Bounces        int            `json:"bounces,omitempty" yaml:"-"`
+	Escalated      bool           `json:"escalated,omitempty" yaml:"-"`
+}
+
+// EnvPath returns the trimmed environment path, or empty string when unassigned.
+func (c Card) EnvPath() string {
+	if c.Environment == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Environment.Path)
+}
+
+// EnvMode returns the card's execution mode (defaulting to worktree when a path is set).
+func (c Card) EnvMode() EnvMode {
+	if c.Environment == nil || strings.TrimSpace(c.Environment.Path) == "" {
+		return ""
+	}
+	if c.Environment.Mode == "" {
+		return EnvModeWorktree
+	}
+	return c.Environment.Mode
+}
+
+type CardSummary struct {
+	ID             string         `json:"id"`
+	Title          string         `json:"title"`
+	Column         string         `json:"column"`
+	Environment    *Environment   `json:"environment,omitempty"`
+	Tags           []string       `json:"tags,omitempty"`
+	DependsOn      []string       `json:"depends_on,omitempty"`
+	BlockedBy      []string       `json:"blocked_by,omitempty"`
+	Position       int            `json:"position,omitempty"`
+	Revision       uint64         `json:"revision"`
+	ActiveRun      *RunLease      `json:"active_run,omitempty"`
+	FactStrip      *FactStrip     `json:"fact_strip,omitempty"`
+	MediaCount     int            `json:"media_count,omitempty"`
+	EventCount     int            `json:"event_count,omitempty"`
+	Bounces        int            `json:"bounces,omitempty"`
+	Escalated      bool           `json:"escalated,omitempty"`
+	StageStatus    string         `json:"stage_status,omitempty"`
+	Archived       bool           `json:"archived,omitempty"`
+	ArchivedAt     *time.Time     `json:"archived_at,omitempty"`
+	ArchiveOutcome ArchiveOutcome `json:"archive_outcome,omitempty"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+// EnvPath returns the trimmed environment path, or empty string when unassigned.
+func (c CardSummary) EnvPath() string {
+	if c.Environment == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Environment.Path)
+}
+
+// EnvMode returns the card's execution mode (defaulting to worktree when a path is set).
+func (c CardSummary) EnvMode() EnvMode {
+	if c.Environment == nil || strings.TrimSpace(c.Environment.Path) == "" {
+		return ""
+	}
+	if c.Environment.Mode == "" {
+		return EnvModeWorktree
+	}
+	return c.Environment.Mode
+}
+
+func (c Card) Summary() CardSummary {
+	kind, _, _ := CardStageStatus(c, c.Column)
+	var envCopy *Environment
+	if c.Environment != nil && strings.TrimSpace(c.Environment.Path) != "" {
+		cp := *c.Environment
+		envCopy = &cp
+	}
+	return CardSummary{
+		ID:             c.ID,
+		Title:          c.Title,
+		Column:         c.Column,
+		Environment:    envCopy,
+		Tags:           c.Tags,
+		DependsOn:      c.DependsOn,
+		BlockedBy:      c.BlockedBy,
+		Position:       c.Position,
+		Revision:       c.Revision,
+		ActiveRun:      c.ActiveRun,
+		FactStrip:      c.FactStrip,
+		MediaCount:     len(c.Media),
+		EventCount:     c.EventCount,
+		Bounces:        c.Bounces,
+		Escalated:      c.Escalated,
+		StageStatus:    kind,
+		Archived:       c.Archived,
+		ArchivedAt:     c.ArchivedAt,
+		ArchiveOutcome: c.ArchiveOutcome,
+		CreatedAt:      c.CreatedAt,
+		UpdatedAt:      c.UpdatedAt,
+	}
+}
+
+type CreateCard struct {
+	Title       string       `json:"title"`
+	Description string       `json:"description,omitempty"`
+	Column      string       `json:"column,omitempty"`
+	Position    int          `json:"position,omitempty"`
+	Environment *Environment `json:"environment,omitempty"`
+	Tags        []string     `json:"tags,omitempty"`
+	DependsOn   []string     `json:"depends_on,omitempty"`
+	Media       []MediaRef   `json:"media,omitempty"`
+	Author      Author       `json:"author,omitempty"`
+	Approved    bool         `json:"approved,omitempty"`
+}
+
+type UpdateCard struct {
+	ID            string       `json:"id"`
+	BaseRevision  *uint64      `json:"base_revision,omitempty"`
+	Title         *string      `json:"title,omitempty"`
+	Description   *string      `json:"description,omitempty"`
+	Environment   *Environment `json:"environment,omitempty"`
+	Tags          *[]string    `json:"tags,omitempty"`
+	DependsOn     *[]string    `json:"depends_on,omitempty"`
+	Media         *[]MediaRef  `json:"media,omitempty"`
+	FactStrip     *FactStrip   `json:"fact_strip,omitempty"`
+	Author        Author       `json:"author,omitempty"`
+	OverrideLease bool         `json:"override_lease,omitempty"`
+}
+
+type MoveCards struct {
+	CardIDs       []string   `json:"card_ids"`
+	ToColumn      string     `json:"to_column"`
+	Position      int        `json:"position,omitempty"`
+	Author        Author     `json:"author,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+	Approved      bool       `json:"approved,omitempty"`
+	OverrideLease bool       `json:"override_lease,omitempty"`
+	FactStrip     *FactStrip `json:"fact_strip,omitempty"`
+	Media         []MediaRef `json:"media,omitempty"`
+	ResetBounces  bool       `json:"reset_bounces,omitempty"`
+}
+
+type CardFilter struct {
+	Column   string `json:"column,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Query    string `json:"query,omitempty"`
+	Archived string `json:"archived,omitempty"` // exclude (default) | only | include
+	Limit    int    `json:"limit,omitempty"`
+	Offset   int    `json:"offset,omitempty"`
+}

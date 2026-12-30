@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package mcp
+
+import (
+	"context"
+	"time"
+
+	"github.com/danicat/tabby/internal/backend"
+	"github.com/danicat/tabby/internal/domain"
+	"github.com/danicat/tabby/internal/store"
+)
+
+const (
+	AppResourceURI      = "ui://tabby/app.html"
+	defaultMediaChunk   = 524288  // 512 KiB
+	maxMediaChunkBytes  = 1048576 // 1 MiB
+	maxUploadChunkBytes = 524288  // 512 KiB
+	maxInlineMediaBytes = domain.MaxImageBytes
+)
+
+// Orchestrator is the decoupled subset of the background orchestrator needed by the MCP server.
+type Orchestrator interface {
+	Notify()
+	LiveRuns() []domain.LiveRun
+	RunLog(runID string) string
+	RunDetail(runID, cardID string) (domain.RunDetail, bool)
+	CancelRun(ctx context.Context, cardID string) error
+}
+
+// Config configures a Tabby MCP server.
+type Config struct {
+	Repo         store.Repository
+	Backend      backend.Backend
+	Orchestrator Orchestrator
+	AppHTML      []byte
+	AppHTMLPath  string
+	UploadDir    string
+	Version      string
+}
+
+// AttentionItem describes one actionable item waiting on human review or recovery.
+type AttentionItem struct {
+	Kind      string    `json:"kind"`
+	CardID    string    `json:"card_id,omitempty"`
+	ColumnID  string    `json:"column_id,omitempty"`
+	Title     string    `json:"title"`
+	Detail    string    `json:"detail"`
+	DiffStat  string    `json:"diff_stat,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type OpenTabbyInput struct {
+	CardID string `json:"card_id,omitempty" jsonschema:"Optional card ID (for example T-0001) to open focused in the Tabby UI."`
+}
+
+type OpenTabbyOutput struct {
+	Backend          string                       `json:"backend"`
+	Settings         domain.Settings              `json:"settings"`
+	Board            domain.Board                 `json:"board"`
+	Cards            []domain.CardSummary         `json:"cards"`
+	Workspaces       []domain.DiscoveredWorkspace `json:"workspaces"`
+	Workflows        []domain.Workflow            `json:"workflows"`
+	Tags             []domain.TagDef              `json:"tags"`
+	Attention        []AttentionItem              `json:"attention"`
+	LiveRuns         []domain.LiveRun             `json:"live_runs"`
+	ArchivedCount    int                          `json:"archived_count"`
+	SelectedCardID   string                       `json:"selected_card_id,omitempty"`
+	Revision         uint64                       `json:"revision"`
+	SettingsRevision uint64                       `json:"settings_revision"`
+}
+
+type QueryInput struct {
+	View          string `json:"view" jsonschema:"View to read: board (summary, columns, attention queue, live runs, and cards), card (full card with description, facts, media, and event history; requires card_id), or runs (active automated runs and optional worker log via run_id or card_id). Defaults to board."`
+	CardID        string `json:"card_id,omitempty" jsonschema:"Card ID (for example T-0001). Required for view card; optional for view runs to fetch the active run log for that card."`
+	RunID         string `json:"run_id,omitempty" jsonschema:"Run ID to fetch live worker log output when view is runs."`
+	Column        string `json:"column,omitempty" jsonschema:"Optional column ID filter when view is board."`
+	Tag           string `json:"tag,omitempty" jsonschema:"Optional tag filter when view is board."`
+	Query         string `json:"query,omitempty" jsonschema:"Optional case-insensitive text search across card title, description, tags, and workspace when view is board."`
+	Archived      string `json:"archived,omitempty" jsonschema:"Optional archive filter when view is board: exclude (default, active board cards only), only (archived cards only), or include (both)."`
+	SinceRevision uint64 `json:"since_revision,omitempty" jsonschema:"Optional board revision from a previous call; returns changed=false when nothing has changed."`
+	Limit         int    `json:"limit,omitempty" jsonschema:"Maximum number of cards to return when view is board (0 returns all matched cards; text output summarizes up to 50)."`
+	Offset        int    `json:"offset,omitempty" jsonschema:"Zero-based starting index for paging cards when view is board."`
+}
+
+type QueryOutput struct {
+	Changed    *bool                         `json:"changed,omitempty"`
+	Revision   uint64                        `json:"revision,omitempty"`
+	Board      *domain.Board                 `json:"board,omitempty"`
+	Cards      *[]domain.CardSummary         `json:"cards,omitempty"`
+	Workspaces *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
+	Workflows  *[]domain.Workflow            `json:"workflows,omitempty"`
+	Tags       *[]domain.TagDef              `json:"tags,omitempty"`
+	Card       *domain.Card                  `json:"card,omitempty"`
+	Attention    *[]AttentionItem            `json:"attention,omitempty"`
+	LiveRuns      *[]domain.LiveRun           `json:"live_runs,omitempty"`
+	ArchivedCount *int                        `json:"archived_count,omitempty"`
+	Log           string                      `json:"log,omitempty"`
+	Prompt       string                      `json:"prompt,omitempty"`
+	Conversation *[]domain.ConversationEntry `json:"conversation,omitempty"`
+	Total        *int                        `json:"total,omitempty"`
+}
+
+type CardInput struct {
+	Action        string        `json:"action" jsonschema:"Action to perform: create, update, move, reorder, archive, unarchive, archive_column, delete, clear_column, cancel_run, or retry_run."`
+	CardID        string        `json:"card_id,omitempty" jsonschema:"Target card ID (for example T-0001). Required for update, archive, unarchive, delete, cancel_run, and retry_run; accepted with or instead of card_ids for move."`
+	CardIDs       []string      `json:"card_ids,omitempty" jsonschema:"List of card IDs. Required for reorder (desired column order) and accepted for batch move."`
+	BaseRevision  *uint64       `json:"base_revision,omitempty" jsonschema:"Optional optimistic-concurrency card revision for update; fails with a revision conflict if the card changed."`
+	Title         *string             `json:"title,omitempty" jsonschema:"Card title. Required for create; optional for update."`
+	Description   *string             `json:"description,omitempty" jsonschema:"Markdown card description and acceptance checklist. Optional for create and update."`
+	Environment   *domain.Environment `json:"environment,omitempty" jsonschema:"Optional execution environment {path, mode} where mode is folder, git, or worktree (pass {path: \"\"} on update to clear)."`
+	Tags          *[]string           `json:"tags,omitempty" jsonschema:"Tag names attached to the card (for example bug, no-code, or project:demo). Optional for create and update."`
+	DependsOn     *[]string           `json:"depends_on,omitempty" jsonschema:"Optional list of prerequisite card IDs (for example [\"T-0001\"]) that must reach a marks_done column or be archived as completed before automatic columns run this card."`
+	Column        string        `json:"column,omitempty" jsonschema:"Column ID. Optional target for create (defaults to first column) and unarchive (defaults to previous column); required for move, reorder, archive_column, and clear_column (marks_done columns only)."`
+	Position      int           `json:"position,omitempty" jsonschema:"Optional zero-based insert position in the target column for create or move."`
+	Reason        string        `json:"reason,omitempty" jsonschema:"Optional plain-English explanation recorded on move, archive, or retry_run events."`
+	Outcome       string        `json:"outcome,omitempty" jsonschema:"Archive outcome for action archive: completed or aborted (defaults to completed for marks_done columns and aborted otherwise)."`
+	MediaBlobIDs  []string      `json:"media_blob_ids,omitempty" jsonschema:"Optional existing stored blob IDs to attach to a move event alongside reason."`
+	Author        domain.Author `json:"author,omitempty" jsonschema:"Actor recording the change: agent (default) or human."`
+	Approved      bool          `json:"approved,omitempty" jsonschema:"Set true only after explicit human approval when moving into a requires_approval column or deleting a card as agent."`
+	OverrideLease bool          `json:"override_lease,omitempty" jsonschema:"Set true to force update or move on a card locked by an active automated run."`
+}
+
+type CardOutput struct {
+	OK       bool                 `json:"ok"`
+	Revision uint64               `json:"revision"`
+	Card     *domain.CardSummary  `json:"card,omitempty"`
+	Cards    []domain.CardSummary `json:"cards,omitempty"`
+	Cleared  *int                 `json:"cleared,omitempty"`
+	Archived *int                 `json:"archived,omitempty"`
+}
+
+type NoteInput struct {
+	CardID       string        `json:"card_id" jsonschema:"Target card ID (for example T-0001) to append the note or media to."`
+	Body         string        `json:"body" jsonschema:"Plain-English comment text to record on the card. May be empty when attaching media."`
+	Author       domain.Author `json:"author,omitempty" jsonschema:"Actor recording the note: agent (default) or human."`
+	RunURI       string        `json:"run_uri,omitempty" jsonschema:"Optional URI linking this note to an external or automated run."`
+	MediaBlobIDs []string      `json:"media_blob_ids,omitempty" jsonschema:"Existing stored blob IDs to attach to this note."`
+	MediaName    string        `json:"media_name,omitempty" jsonschema:"Optional display file name (including extension) for media_base64 or media_path."`
+	MediaBase64  string        `json:"media_base64,omitempty" jsonschema:"Optional base64-encoded file payload up to 5 MiB (data URL prefix accepted). For larger files, use media_path."`
+	MediaPath    string        `json:"media_path,omitempty" jsonschema:"Optional absolute path to a local file to stream and attach."`
+}
+
+type NoteOutput struct {
+	OK       bool         `json:"ok"`
+	Revision uint64       `json:"revision"`
+	Event    domain.Event `json:"event"`
+}
+
+type ConfigInput struct {
+	Action         string          `json:"action" jsonschema:"Action to perform: get, update, health, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, or delete_tag."`
+	Theme          string          `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
+	DefaultModel   *string         `json:"default_model,omitempty" jsonschema:"Default model identifier for automatic columns when action is update (pass empty string to clear)."`
+	WorkspaceRoots *[]string       `json:"workspace_roots,omitempty" jsonschema:"List of local directory paths scanned for git workspaces when action is update."`
+	Locked         *bool           `json:"locked,omitempty" jsonschema:"Lock (true) or unlock (false) board layout reconfiguration (creating, deleting, or reordering columns) when action is update."`
+	Columns        []domain.Column `json:"columns,omitempty" jsonschema:"Full ordered column definitions replacing the board columns when action is update."`
+	Column         *domain.Column  `json:"column,omitempty" jsonschema:"New column definition to insert when action is create_column."`
+	ColumnPosition *int            `json:"column_position,omitempty" jsonschema:"Optional zero-based insert index for create_column (appends to end when omitted or past the last column)."`
+	ColumnIDs      []string        `json:"column_ids,omitempty" jsonschema:"Full ordered list of existing column IDs when action is reorder_columns."`
+	WorkflowName   string          `json:"workflow_name,omitempty" jsonschema:"Workflow slug identifier (lowercase letters, digits, hyphens, underscores). Required for save_workflow and delete_workflow."`
+	WorkflowTitle  string          `json:"workflow_title,omitempty" jsonschema:"Human-readable workflow title for save_workflow."`
+	WorkflowBody   string          `json:"workflow_body,omitempty" jsonschema:"Plain-text workflow instructions attached to columns for save_workflow."`
+	TagName        string          `json:"tag_name,omitempty" jsonschema:"Tag name to define or remove. Required for save_tag and delete_tag."`
+	TagColor       string          `json:"tag_color,omitempty" jsonschema:"Optional 6-digit hex text color (for example #ffffff) for save_tag."`
+	TagBackground  string          `json:"tag_background,omitempty" jsonschema:"Optional 6-digit hex background color (for example #2563eb) for save_tag."`
+	TagDescription string          `json:"tag_description,omitempty" jsonschema:"Optional plain-English description or mini-prompt (no length limit) for save_tag. Shown on hover and injected into automated runner task prompts when a card has this tag."`
+}
+
+type HealthStatus struct {
+	Backend string `json:"backend"`
+	Healthy bool   `json:"healthy"`
+	Message string `json:"message,omitempty"`
+}
+
+type ConfigOutput struct {
+	OK               bool                          `json:"ok"`
+	Settings         *domain.Settings              `json:"settings,omitempty"`
+	SettingsRevision uint64                        `json:"settings_revision,omitempty"`
+	Board            *domain.Board                 `json:"board,omitempty"`
+	Workspaces       *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
+	Workflow         *domain.Workflow              `json:"workflow,omitempty"`
+	Workflows        *[]domain.Workflow            `json:"workflows,omitempty"`
+	Tag              *domain.TagDef                `json:"tag,omitempty"`
+	Tags             *[]domain.TagDef              `json:"tags,omitempty"`
+	Health           *HealthStatus                 `json:"health,omitempty"`
+}
+
+type AppSyncInput struct {
+	SinceRevision         uint64 `json:"since_revision,omitempty"`
+	SinceSettingsRevision uint64 `json:"since_settings_revision,omitempty"`
+}
+
+type AppSyncOutput struct {
+	Changed          bool                          `json:"changed"`
+	SettingsChanged  bool                          `json:"settings_changed"`
+	Revision         uint64                        `json:"revision"`
+	SettingsRevision uint64                        `json:"settings_revision"`
+	Backend          string                        `json:"backend"`
+	Settings         *domain.Settings              `json:"settings,omitempty"`
+	Board            *domain.Board                 `json:"board,omitempty"`
+	Cards            *[]domain.CardSummary         `json:"cards,omitempty"`
+	Workspaces       *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
+	Workflows        *[]domain.Workflow            `json:"workflows,omitempty"`
+	Tags             *[]domain.TagDef              `json:"tags,omitempty"`
+	Attention        *[]AttentionItem              `json:"attention,omitempty"`
+	LiveRuns         *[]domain.LiveRun             `json:"live_runs,omitempty"`
+	ArchivedCount    *int                          `json:"archived_count,omitempty"`
+}
+
+type AppFetchMediaInput struct {
+	BlobID string `json:"blob_id"`
+	Offset int64  `json:"offset,omitempty"`
+	Length int64  `json:"length,omitempty"`
+}
+
+type AppFetchMediaOutput struct {
+	BlobID      string `json:"blob_id"`
+	Mime        string `json:"mime"`
+	TotalBytes  int64  `json:"total_bytes"`
+	Offset      int64  `json:"offset"`
+	ChunkBase64 string `json:"chunk_base64"`
+	Done        bool   `json:"done"`
+}
+
+type AppUploadMediaInput struct {
+	FileName    string `json:"file_name"`
+	UploadID    string `json:"upload_id,omitempty"`
+	ChunkIndex  int    `json:"chunk_index"`
+	TotalChunks int    `json:"total_chunks"`
+	ChunkBase64 string `json:"chunk_base64"`
+}
+
+type AppUploadMediaOutput struct {
+	UploadID string           `json:"upload_id"`
+	Done     bool             `json:"done"`
+	Media    *domain.MediaRef `json:"media,omitempty"`
+}
+
+type AppSaveMediaInput struct {
+	BlobID   string `json:"blob_id"`
+	FileName string `json:"file_name,omitempty"`
+	SaveDir  string `json:"save_dir,omitempty"`
+}
+
+type AppSaveMediaOutput struct {
+	SavedPath string `json:"saved_path"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+type DirEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type AppListDirsInput struct {
+	Dir string `json:"dir,omitempty"`
+}
+
+type AppListDirsOutput struct {
+	CurrentDir string     `json:"current_dir"`
+	ParentDir  string     `json:"parent_dir,omitempty"`
+	HomeDir    string     `json:"home_dir"`
+	Dirs       []DirEntry `json:"dirs"`
+}

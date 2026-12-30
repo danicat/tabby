@@ -1,0 +1,21 @@
+{
+  "name": "tabby-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "test": "npm run typecheck && npm run build && node --test test/markdown.test.mjs"
+  },
+  "dependencies": {
+    "@danicat/mcp-app-kit-ui": "https://github.com/danicat/mcp-app-kit/releases/download/v0.5.1/mcp-app-kit-ui-0.5.1.tgz",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "preact": "^10.26.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-singlefile": "^2.2.0"
+  }
+}

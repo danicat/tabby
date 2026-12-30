@@ -1,0 +1,111 @@
+<p align="center">
+  <img src="assets/wordmark.png" width="380" alt="Tabby" />
+</p>
+
+<p align="center">
+  A personal Kanban board for Antigravity that runs fresh, isolated coding agents on each task and checks real build and Git gates before asking for your review.
+</p>
+
+Long chat threads accumulate stale context and bury real problems. Tabby puts each task's specification, checklist, execution environment, verified Git facts, attachments, and review history directly on a card. When a card enters an automatic column, Tabby prepares the requested environment, starts a fresh agent with only that card's context, runs your checks outside the model, and surfaces only decisions that need human attention.
+
+---
+
+## Setup and Quickstart
+
+### Prerequisites
+
+- **Antigravity 2.0 App** (macOS, Linux, or Windows on `amd64` / `arm64`).
+- **Node.js 18+** on your `PATH` (runs the lightweight launcher that downloads and verifies the prebuilt Tabby binary on first launch).
+- **HTTPS access to `github.com`** on first launch and version upgrades (offline after the binary is cached).
+- **`agy` CLI** on your `PATH` to run automatic columns (manual Kanban use works without it).
+- **`git`** on your `PATH` for Git and Worktree card environments (plain Folder environments and non-code cards work without Git).
+
+No Go toolchain or local build steps are required to install or use Tabby.
+
+### Install
+
+```bash
+agy plugin install https://github.com/danicat/tabby
+```
+
+Open **Tabby** from the Antigravity sidebar or ask your agent to open your board. Tabby opens directly into a starter pipeline (`Backlog`, `Ready`, `Execute`, `QA`, `Approval`, `Deploy`, `Done`) that you can edit at any time.
+
+### First five minutes
+
+1. Open **Settings** and add one or more parent directories (such as `~/projects`) as your allowed workspace roots so Tabby discovers your local repositories.
+2. Click **+ New card** to add a task, pick a local folder or repository, and choose its environment mode (`Folder`, `Git`, or `Worktree`).
+3. Move the card into **Execute** to watch an isolated agent work in **Focus**, inspect its full prompt, live conversation, and logs, and review verified results in **Approval**.
+
+---
+
+## How Tabby Works
+
+Tabby stores your personal board, cards, workflows, tags, and attachments inside Antigravity's plugin data directory (`${PLUGIN_DATA}`, overridable with `--data-dir` or `TABBY_DATA_DIR`). Every column declares its own behavior, with no hardcoded column names:
+
+- **Manual columns** wait for human triage, review, or sign-off.
+- **Automatic columns** pull ready cards up to each column's configured parallel limit, run a fresh isolated agent per card with scoped card tools to read task context, post notes, and attach files, verify deterministic checks (shell commands, code diffs, and clean Git status), and advance or bounce the card automatically.
+- **Explicit card environments:** Every code card chooses how Tabby prepares its workspace:
+  - **Folder:** Plain local directory with no Git checks or worktrees.
+  - **Git:** Existing Git repository run in place without creating a worktree.
+  - **Worktree:** Isolated per-card Git worktree and branch, with optional auto-merge on advance.
+  - Cards with no environment act as plain notes, ideas, or planning items.
+- **Automatic rework loops:** In the starter pipeline, **Execute** implements changes and **QA** reviews them independently. When QA finds defects, the card bounces back to **Execute** until checks pass or the retry limit escalates it to you.
+- **Flow controls and approval gates:** Every automatic column supports **Play**, **Pause** (finish active runs, pull no new cards), and **Stop** (cancel active runs). Moving cards into protected columns or deleting cards from an AI agent requires your explicit approval, while human drags in the UI apply immediately.
+- **Streaming attachments and in-app previews:** Attach screenshots, videos, audio clips, PDFs, HTML mockups, CSV tables, JSON, logs, or Markdown files to any card with content deduplication, preview them right inside Tabby, and save files to any local folder you pick.
+- **Five synchronized views:**
+  - **Board:** Drag-and-drop cards, unlockable drag-and-drop column reordering, search and tag filters, column flow controls, and one-click archiving for completed columns.
+  - **Focus:** Live operations cockpit showing items needing your decision, active agent runs, prompt/conversation/log inspection, and in-flight cards.
+  - **Workflows:** Reusable plain-English instructions attached to columns and edited in one place.
+  - **Tags:** Free-form card labels with optional custom colors and descriptions that also inject task guidance into automated runner prompts.
+  - **Archive:** Searchable history of archived cards that can be inspected or restored to the board at any time.
+
+### MCP Tools
+
+Everything available in the UI is also exposed to your Antigravity chat agent through five tools and two subscribable resources (`tabby://board` and `tabby://cards/{card_id}`):
+
+| Tool | Purpose |
+| :--- | :--- |
+| `open_tabby` | Open the Tabby board UI and return columns, cards, workspaces, workflows, tags, attention items, and active runs. |
+| `tabby_query` | Read filtered or paged board state, a full card with event history, or live run prompts, conversations, and logs. |
+| `tabby_card` | Create, update, move, reorder, delete, clear completed columns, cancel an active run, or retry a card. |
+| `tabby_note` | Add plain-English comments or streaming file attachments from disk (up to 5 MiB for inline base64). |
+| `tabby_config` | Read or update theme, default model, workspace roots, board lock state, columns (create, reorder, replace), workflows, tags, and backend health. |
+
+---
+
+## Local Development
+
+Contributors building Tabby from source need **Go 1.26+** and **Node.js 22+**:
+
+```bash
+# Typecheck, build the embedded single-file UI, and run UI tests
+npm --prefix ui test
+
+# Build the Go binary with the embedded UI and check its version
+go build -o bin/tabby .
+./bin/tabby --version
+
+# Run static checks and race-enabled Go tests
+go vet ./...
+go test -race -count=1 ./...
+golangci-lint run ./...
+```
+
+To test a local checkout inside Antigravity without publishing a release:
+
+```bash
+ln -s "$(pwd)" ~/.gemini/config/plugins/tabby
+agy plugin validate --strict ~/.gemini/config/plugins/tabby
+```
+
+---
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
+
+---
+
+## Disclaimer
+
+This is not an officially supported Google product.
