@@ -198,7 +198,7 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	wantTools := []string{
-		"open_tabby", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
+		"open_tabby", "tabby_plan", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
 		"app_sync", "app_fetch_media", "app_upload_media", "app_save_media", "app_list_dirs",
 	}
 	if len(byName) != len(wantTools) {
@@ -229,6 +229,18 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 	ep0, _ := eps[0].(map[string]any)
 	if ep0["type"] != "global" || ep0["title"] != "Tabby" {
 		t.Fatalf("unexpected entrypoint: %+v", ep0)
+	}
+
+	// Verify tabby_plan is an inline MCP App tool (resourceUri set, zero entrypoints).
+	planMeta := byName["tabby_plan"].Meta
+	planUI, _ := planMeta["ui"].(map[string]any)
+	if planUI["resourceUri"] != tabbymcp.AppResourceURI {
+		t.Fatalf("tabby_plan resourceUri = %v, want %q", planUI["resourceUri"], tabbymcp.AppResourceURI)
+	}
+	if planAgy, _ := planMeta[mcpui.AntigravityUIKey].(map[string]any); planAgy != nil {
+		if planEps, _ := planAgy["entrypoints"].([]any); len(planEps) != 0 {
+			t.Fatalf("tabby_plan must not declare entrypoints so it renders inline, got %+v", planEps)
+		}
 	}
 
 	// Verify app-only tools declare visibility: ["app"].

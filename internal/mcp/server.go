@@ -169,6 +169,13 @@ func (s *Server) registerTools() error {
 	if err != nil {
 		return fmt.Errorf("build open_tabby metadata: %w", err)
 	}
+	inlinePlanMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
+		ResourceURI: AppResourceURI,
+		Visibility:  []string{"model", "app"},
+	})
+	if err != nil {
+		return fmt.Errorf("build tabby_plan metadata: %w", err)
+	}
 	modelAppMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
 		Visibility: []string{"model", "app"},
 	})
@@ -182,13 +189,20 @@ func (s *Server) registerTools() error {
 		return fmt.Errorf("build app-only tool metadata: %w", err)
 	}
 
-	// 5 model-visible tools.
+	// 6 model-visible tools.
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "open_tabby",
 		Title:       "Tabby",
 		Description: "Open the Tabby board UI (optionally focused on card_id) and return the board, cards, workspaces, workflows, tags, attention queue, and live runs.",
 		Meta:        openMeta,
 	}, s.handleOpenTabby)
+
+	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+		Name:        "tabby_plan",
+		Title:       "Tabby Sprint Planner",
+		Description: "Render a compact 3-tab inline planner (Backlog, Ready, Discuss) directly in chat with card TL;DRs so the user can move cards freely between tabs, add new ideas to Discuss, and send their plan back to chat.",
+		Meta:        inlinePlanMeta,
+	}, s.handlePlan)
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_query",

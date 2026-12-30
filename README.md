@@ -65,11 +65,12 @@ Tabby stores your personal board, cards, workflows, tags, and attachments inside
 
 ### MCP Tools
 
-Everything available in the UI is also exposed to your Antigravity chat agent through five tools and two subscribable resources (`tabby://board` and `tabby://cards/{card_id}`):
+Everything available in the UI is also exposed to your Antigravity chat agent through six tools and two subscribable resources (`tabby://board` and `tabby://cards/{card_id}`):
 
 | Tool | Purpose |
 | :--- | :--- |
 | `open_tabby` | Open the Tabby board UI and return columns, cards, workspaces, workflows, tags, attention items, and active runs. |
+| `tabby_plan` | Render an interactive inline planning checklist directly in chat to review board counts, select cards, choose a target column, and send your plan back to the agent. |
 | `tabby_query` | Read filtered or paged board state, a full card with event history, or live run prompts, conversations, and logs. |
 | `tabby_card` | Create, update, move, reorder, delete, clear completed columns, cancel an active run, or retry a card. |
 | `tabby_note` | Add plain-English comments or streaming file attachments from disk (up to 5 MiB for inline base64). |

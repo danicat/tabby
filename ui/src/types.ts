@@ -222,6 +222,38 @@ export interface OpenTabbyPayload {
   settings_revision: number;
 }
 
+export type PlanBucket = 'backlog' | 'ready' | 'discuss';
+
+export interface PlanColumnSummary {
+  id: string;
+  label: string;
+  mode: ColumnMode;
+  count: number;
+  requires_approval?: boolean;
+  marks_done?: boolean;
+}
+
+export interface PlanCard extends CardSummary {
+  tldr?: string;
+}
+
+export interface PlanPayload {
+  surface: 'plan';
+  title: string;
+  prompt?: string;
+  settings: Settings;
+  backlog_column_id: string;
+  backlog_column_label: string;
+  ready_column_id: string;
+  ready_column_label: string;
+  columns: PlanColumnSummary[];
+  cards: PlanCard[];
+  total_matching: number;
+  recommended_ready?: string[];
+  recommended_discuss?: string[];
+  revision: number;
+}
+
 export interface AppSyncPayload {
   changed: boolean;
   settings_changed: boolean;

@@ -4672,3 +4672,450 @@ button.tabby-dep-badge:hover {
 @container kit-app (max-width: 480px) {
   .tabby-column { flex: 0 0 85cqi; min-width: 220px; }
 }
+
+/* =========================================================================
+ * Inline Planning Mini-App (tabby_plan — compact 3-tab inline MCP App)
+ * ========================================================================= */
+
+html.tabby-inline-mode,
+body.tabby-inline-mode {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  background-color: transparent;
+}
+
+.tabby-inline-shell {
+  container-name: tabby-inline;
+  container-type: inline-size;
+  padding: 2px 2px 8px;
+}
+
+.tabby-inline-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.tabby-inline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tabby-inline-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tabby-inline-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ui-text);
+  letter-spacing: -0.01em;
+}
+
+/* Interactive Backlog | Ready | Discuss tab strip */
+.tabby-inline-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+}
+
+.tabby-inline-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.tabby-inline-tab:hover:not(.is-active) {
+  color: var(--ui-text);
+  background-color: var(--ui-surface-subtle);
+}
+
+.tabby-inline-tab.is-active {
+  background-color: var(--ui-accent);
+  color: var(--ui-on-accent, #ffffff);
+}
+
+.tabby-inline-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.tabby-inline-prompt {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-secondary);
+}
+
+.tabby-inline-empty {
+  padding: 14px 12px;
+  border-radius: 9px;
+  border: 1px dashed var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.tabby-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tabby-inline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+
+.tabby-inline-sel-count {
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.tabby-inline-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tabby-inline-link-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ui-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabby-inline-link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.tabby-inline-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tabby-inline-page-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabby-inline-page-btn:hover:not(:disabled) {
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.tabby-inline-page-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tabby-inline-page-info {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-muted);
+  min-width: 26px;
+  text-align: center;
+}
+
+.tabby-inline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tabby-inline-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-card-bg);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.tabby-inline-row:hover {
+  border-color: var(--ui-border);
+}
+
+.tabby-inline-row.is-ready {
+  border-color: var(--ui-success-border);
+  background-color: color-mix(in srgb, var(--ui-success-bg) 42%, var(--ui-card-bg));
+}
+
+.tabby-inline-row.is-discuss {
+  border-color: var(--ui-warning-border);
+  background-color: color-mix(in srgb, var(--ui-warning-bg) 42%, var(--ui-card-bg));
+}
+
+.tabby-inline-row.is-backlog {
+  border-color: var(--ui-accent);
+  background-color: color-mix(in srgb, var(--ui-accent) 6%, var(--ui-card-bg));
+}
+
+.tabby-inline-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tabby-inline-row-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tabby-inline-card-id {
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ui-text-secondary);
+  flex: 0 0 auto;
+}
+
+.tabby-inline-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-text);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabby-inline-moved-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border-subtle);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ui-text-secondary);
+  flex: 0 0 auto;
+}
+
+.tabby-inline-new-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--ui-accent);
+  color: var(--ui-on-accent, #ffffff);
+  font-size: 10px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.tabby-inline-blocked-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--ui-warning-bg);
+  border: 1px solid var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.tabby-inline-tldr {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ui-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tabby-inline-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.tabby-inline-move-btn {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.tabby-inline-move-btn.is-ready:hover:not(:disabled) {
+  background-color: var(--ui-success-bg);
+  border-color: var(--ui-success-border);
+  color: var(--ui-success-fg);
+}
+
+.tabby-inline-move-btn.is-discuss:hover:not(:disabled) {
+  background-color: var(--ui-warning-bg);
+  border-color: var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-inline-move-btn.is-backlog:hover:not(:disabled) {
+  background-color: var(--ui-surface-subtle);
+  color: var(--ui-text);
+}
+
+.tabby-inline-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.tabby-inline-add-input {
+  flex: 1 1 180px;
+  min-width: 120px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.tabby-inline-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.tabby-inline-new-rm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 3px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+
+.tabby-inline-new-rm:hover {
+  color: var(--ui-danger-fg);
+  background-color: var(--ui-danger-bg);
+}
+
+.tabby-inline-notice {
+  margin: 0;
+}
+
+.tabby-inline-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.tabby-inline-note {
+  flex: 1 1 180px;
+  min-width: 120px;
+  height: 32px;
+  font-size: 12.5px;
+}
+
+.tabby-inline-send {
+  flex: 0 0 auto;
+  height: 32px;
+  white-space: nowrap;
+}
+
+.tabby-inline-receipt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-success-border);
+  background-color: var(--ui-success-bg);
+  color: var(--ui-success-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@container tabby-inline (max-width: 540px) {
+  .tabby-inline-row-top {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .tabby-inline-add-bar,
+  .tabby-inline-controls {
+    flex-wrap: wrap;
+  }
+  .tabby-inline-send {
+    width: 100%;
+  }
+}

@@ -37,6 +37,7 @@ import {
   type DiscoveredWorkspace,
   type LiveRun,
   type OpenTabbyPayload,
+  type PlanPayload,
   type QueryRunsPayload,
   type Settings,
   type TagDef,
@@ -81,6 +82,7 @@ export function useTabbyBoard({
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const [settings, setSettings] = useState<Settings>({ theme: 'system' });
+  const [planPayload, setPlanPayload] = useState<PlanPayload | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [workspaces, setWorkspaces] = useState<DiscoveredWorkspace[]>([]);
@@ -137,6 +139,18 @@ export function useTabbyBoard({
     }
   }, []);
 
+  const applyPlanPayload = useCallback((payload: PlanPayload) => {
+    receivedBootRef.current = true;
+    setBootError(null);
+    setSyncError(null);
+    setPhase('ready');
+
+    const nextSettings = payload.settings ?? { theme: 'system' };
+    setSettings(nextSettings);
+    clientRef.current?.applyTheme(normalizeTheme(nextSettings.theme));
+    setPlanPayload(payload);
+  }, []);
+
   // Initialize Shadow-DOM tooltips, Shadow-DOM toast region, and MCP Apps SDK client.
   useEffect(() => {
     const tooltips = initKitTooltips();
@@ -145,6 +159,7 @@ export function useTabbyBoard({
 
     const client = new TabbyClient({
       onBootPayload: applyBootPayload,
+      onPlanPayload: applyPlanPayload,
       onToolError: (msg) => {
         setBootError(msg);
         notify('danger', msg);
@@ -186,7 +201,7 @@ export function useTabbyBoard({
       toasts.destroy();
       toastRegionRef.current = null;
     };
-  }, [applyBootPayload, notify]);
+  }, [applyBootPayload, applyPlanPayload, notify]);
 
   const loadCardDetail = useCallback(
     async (cardId: string) => {
@@ -250,7 +265,7 @@ export function useTabbyBoard({
   // Visibility-gated live sync polling (pauses while dragging, editing, or in modals).
   const syncNow = useCallback(async () => {
     const client = clientRef.current;
-    if (!client || client.isStandalone() || phase !== 'ready') return;
+    if (!client || client.isStandalone() || phase !== 'ready' || planPayload !== null) return;
     if (document.visibilityState !== 'visible') return;
     if (draggingRef.current || editingRef.current || pauseSync) {
       return;
@@ -820,6 +835,7 @@ export function useTabbyBoard({
     bootError,
     syncError,
     settings,
+    planPayload,
     board,
     cards,
     workspaces,

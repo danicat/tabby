@@ -29,6 +29,7 @@ import { CreateCardModal } from './components/CreateCardModal';
 import { FilterBar } from './components/FilterBar';
 import { FocusView } from './components/FocusView';
 import { Header } from './components/Header';
+import { InlinePlanner } from './components/InlinePlanner';
 import { SettingsModal } from './components/SettingsModal';
 import { TagsView } from './components/TagsView';
 import { WorkflowsView } from './components/WorkflowsView';
@@ -58,8 +59,19 @@ function AppRoot(): JSX.Element {
     }
   }, [viewMode, tabby.phase, tabby.loadArchivedCards]);
 
+  useEffect(() => {
+    const isInline = tabby.planPayload !== null;
+    document.documentElement.classList.toggle('tabby-inline-mode', isInline);
+    document.body.classList.toggle('tabby-inline-mode', isInline);
+    return () => {
+      document.documentElement.classList.remove('tabby-inline-mode');
+      document.body.classList.remove('tabby-inline-mode');
+    };
+  }, [tabby.planPayload]);
+
   // Global keyboard shortcuts (⌘, for Settings, N for New Card).
   useEffect(() => {
+    if (tabby.planPayload !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault();
@@ -84,7 +96,7 @@ function AppRoot(): JSX.Element {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [settingsOpen, newCardOpen, editingColumnId, addingColumn, confirmReq, tabby.selectedCardId]);
+  }, [settingsOpen, newCardOpen, editingColumnId, addingColumn, confirmReq, tabby.selectedCardId, tabby.planPayload]);
 
   const editingColumnInfo = useMemo(() => {
     if (!editingColumnId || !tabby.board) return null;
@@ -106,6 +118,14 @@ function AppRoot(): JSX.Element {
             host sidebar or ask your agent to open the board.
           </p>
         </div>
+      </main>
+    );
+  }
+
+  if (tabby.planPayload && tabby.clientRef.current) {
+    return (
+      <main class="tabby-inline-shell">
+        <InlinePlanner client={tabby.clientRef.current} payload={tabby.planPayload} />
       </main>
     );
   }

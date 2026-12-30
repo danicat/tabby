@@ -70,6 +70,49 @@ type OpenTabbyOutput struct {
 	SettingsRevision uint64                       `json:"settings_revision"`
 }
 
+type PlanInput struct {
+	Title              string   `json:"title,omitempty" jsonschema:"Optional heading for the inline planning card (defaults to Sprint Plan)."`
+	Prompt             string   `json:"prompt,omitempty" jsonschema:"Optional one-sentence question or planning guidance shown above the tabs."`
+	Columns            []string `json:"columns,omitempty" jsonschema:"Optional list of source column IDs to load candidate cards from (defaults to the first two manual non-done columns)."`
+	CardIDs            []string `json:"card_ids,omitempty" jsonschema:"Optional explicit list of card IDs to include in order."`
+	Tag                string   `json:"tag,omitempty" jsonschema:"Optional tag filter for candidate cards."`
+	Query              string   `json:"query,omitempty" jsonschema:"Optional case-insensitive text search across candidate cards."`
+	RecommendedReady   []string `json:"recommended_ready,omitempty" jsonschema:"Optional card IDs pre-staged in the Ready tab."`
+	RecommendedDiscuss []string `json:"recommended_discuss,omitempty" jsonschema:"Optional card IDs pre-staged in the Discuss tab."`
+	Limit              int      `json:"limit,omitempty" jsonschema:"Maximum candidate cards to include across the planner tabs (default 30, max 60)."`
+}
+
+type PlanColumnSummary struct {
+	ID               string            `json:"id"`
+	Label            string            `json:"label"`
+	Mode             domain.ColumnMode `json:"mode"`
+	Count            int               `json:"count"`
+	RequiresApproval bool              `json:"requires_approval,omitempty"`
+	MarksDone        bool              `json:"marks_done,omitempty"`
+}
+
+type PlanCard struct {
+	domain.CardSummary
+	TLDR string `json:"tldr,omitempty"`
+}
+
+type PlanOutput struct {
+	Surface            string              `json:"surface"`
+	Title              string              `json:"title"`
+	Prompt             string              `json:"prompt,omitempty"`
+	Settings           domain.Settings     `json:"settings"`
+	BacklogColumnID    string              `json:"backlog_column_id"`
+	BacklogColumnLabel string              `json:"backlog_column_label"`
+	ReadyColumnID      string              `json:"ready_column_id"`
+	ReadyColumnLabel   string              `json:"ready_column_label"`
+	Columns            []PlanColumnSummary `json:"columns"`
+	Cards              []PlanCard          `json:"cards"`
+	TotalMatching      int                 `json:"total_matching"`
+	RecommendedReady   []string            `json:"recommended_ready,omitempty"`
+	RecommendedDiscuss []string            `json:"recommended_discuss,omitempty"`
+	Revision           uint64              `json:"revision"`
+}
+
 type QueryInput struct {
 	View          string `json:"view" jsonschema:"View to read: board (summary, columns, attention queue, live runs, and cards), card (full card with description, facts, media, and event history; requires card_id), or runs (active automated runs and optional worker log via run_id or card_id). Defaults to board."`
 	CardID        string `json:"card_id,omitempty" jsonschema:"Card ID (for example T-0001). Required for view card; optional for view runs to fetch the active run log for that card."`

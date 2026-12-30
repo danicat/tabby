@@ -33,6 +33,7 @@ import type {
   MediaRef,
   NotePayload,
   OpenTabbyPayload,
+  PlanPayload,
   QueryCardPayload,
   QueryRunsPayload,
   SaveMediaPayload,
@@ -55,6 +56,7 @@ export class ToolError extends Error {
 
 export interface TabbyClientCallbacks {
   onBootPayload: (payload: OpenTabbyPayload) => void;
+  onPlanPayload?: (payload: PlanPayload) => void;
   onToolError?: (message: string) => void;
 }
 
@@ -154,9 +156,15 @@ export class TabbyClient {
     // Register notification handlers before app.connect() so no initial payload is missed.
     this.app.ontoolresult = (result) => {
       try {
-        const parsed = parseStructured<OpenTabbyPayload>(result);
-        if (parsed && typeof parsed === 'object' && parsed.board && Array.isArray(parsed.cards)) {
-          this.callbacks.onBootPayload(parsed);
+        const parsed = parseStructured<Record<string, unknown>>(result);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.surface === 'plan' && Array.isArray(parsed.columns) && Array.isArray(parsed.cards)) {
+            this.callbacks.onPlanPayload?.(parsed as unknown as PlanPayload);
+            return;
+          }
+          if (parsed.board && Array.isArray(parsed.cards)) {
+            this.callbacks.onBootPayload(parsed as unknown as OpenTabbyPayload);
+          }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to load board data.';
@@ -248,6 +256,30 @@ export class TabbyClient {
     if (!this.connected) return false;
     const caps = this.app.getHostCapabilities();
     return Boolean(caps?.openLinks);
+  }
+
+  canSendMessage(): boolean {
+    if (!this.connected) return false;
+    const caps = this.app.getHostCapabilities();
+    return Boolean(caps?.message);
+  }
+
+  async sendMessage(text: string): Promise<void> {
+    if (!this.connected) {
+      throw new ToolError('Tabby is not connected to a chat host. Reopen from a conversation.');
+    }
+    const res = await this.app.sendMessage({
+      role: 'user',
+      content: [{ type: 'text', text }],
+    });
+    if (res?.isError) {
+      throw new ToolError('Could not send your plan to chat. Try again or reply directly in chat.');
+    }
+  }
+
+  reportInlineHeight(height: number): void {
+    if (!this.connected || !Number.isFinite(height) || height <= 0) return;
+    void this.app.sendSizeChanged({ height: Math.ceil(height) });
   }
 
   async openExternalLink(rawUrl: string): Promise<boolean> {
