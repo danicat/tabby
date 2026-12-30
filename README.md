@@ -32,6 +32,10 @@ Open **Tabby** from the Antigravity sidebar or ask your agent to open your board
 
 ### First five minutes
 
+The fastest way to set up Tabby is to run `/tabby-onboarding` in any Antigravity chat. The built-in onboarding skill walks you through adding your workspace roots, checking backend health, tailoring your pipeline, and creating your first card.
+
+You can also configure everything directly in the UI:
+
 1. Open **Settings** and add one or more parent directories (such as `~/projects`) as your allowed workspace roots so Tabby discovers your local repositories.
 2. Click **+ New card** to add a task, pick a local folder or repository, and choose its environment mode (`Folder`, `Git`, or `Worktree`).
 3. Move the card into **Execute** to watch an isolated agent work in **Focus**, inspect its full prompt, live conversation, and logs, and review verified results in **Approval**.

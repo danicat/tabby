@@ -38,6 +38,8 @@ func initTestGitRepo(t *testing.T) string {
 		}
 	}
 	run("init", "-b", "main")
+	run("config", "user.name", "Tabby Test")
+	run("config", "user.email", "test@example.com")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -246,6 +246,7 @@ func TestHandleAppSaveMedia(t *testing.T) {
 
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
+	t.Setenv("USERPROFILE", fakeHome)
 
 	payload := []byte("# Audit Report\n\nAll checks passed.\n")
 	ref, err := srv.repo.PutBlob(ctx, "report.md", bytes.NewReader(payload))
@@ -307,6 +308,7 @@ func TestHandleAppListDirs(t *testing.T) {
 
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
+	t.Setenv("USERPROFILE", fakeHome)
 
 	if err := os.MkdirAll(filepath.Join(fakeHome, "Downloads", "Reports"), 0o755); err != nil {
 		t.Fatal(err)

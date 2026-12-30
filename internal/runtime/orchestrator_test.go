@@ -116,6 +116,8 @@ func initGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	runGitTest(t, dir, "init", "-b", "main")
+	runGitTest(t, dir, "config", "user.name", "Tabby Test")
+	runGitTest(t, dir, "config", "user.email", "test@example.com")
 	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

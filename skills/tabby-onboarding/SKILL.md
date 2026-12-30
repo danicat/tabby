@@ -17,12 +17,13 @@ Get a user from a fresh install to a working personal board in four short steps.
 
 ## Step 1: Open the board
 
-Call `open_tabby` with `{}` to launch the Tabby UI and load current columns, cards, discovered workspaces, workflows, tags, attention items, and live runs. Tabby includes four views:
+Call `open_tabby` with `{}` to launch the Tabby UI and load current columns, cards, discovered workspaces, workflows, tags, attention items, and live runs. Tabby includes five views:
 
-- **Board:** Kanban columns, filters, flow controls, and batch card actions.
+- **Board:** Kanban columns, filters, flow controls, and column archiving.
 - **Focus:** Live operations cockpit for active runs, worker logs, pending approvals, escalations, and paused columns.
 - **Workflows:** Reusable named process rules attached to columns.
 - **Tags:** Optional colors and descriptions for free-form card tags.
+- **Archive:** Reversible history of completed and aborted cards.
 
 Call `tabby_config` (`action: "get"`) whenever you need the full configuration.
 
@@ -45,7 +46,7 @@ The starter board runs `Backlog -> Ready -> Execute -> QA -> Approval -> Deploy 
 | `max_parallel` | Degree of parallelism (DOP): maximum cards running concurrently in this automatic column (defaults to `1`). |
 | `workflow` | Named reusable workflow attached to this column (manage with `list_workflows`, `save_workflow`, `delete_workflow`). |
 | `requires_approval` | Requires `approved: true` after human sign-off for AI moves into this column. Human UI drags pass immediately. |
-| `marks_done` | Marks completed columns that support one-click clearing (`clear_column`). |
+| `marks_done` | Marks completed columns that support one-click archiving (`archive_column`) or clearing (`clear_column`). |
 | `gates` | Shell commands (such as `go test ./...`) verified outside the model before advancing. |
 | `require_diff`, `require_clean_git` | Built-in Git quality checks enforced before advancing. |
 | `max_retries` and `reject_to` | Failed attempts allowed before escalating to human review, and where rejected cards return (such as `QA -> Execute`). |
@@ -56,4 +57,4 @@ Use `tabby_config` actions `list_tags`, `save_tag`, and `delete_tag` to give fre
 
 1. Call `tabby_card` (`action: "create"`) with a clear title, `- [ ]` acceptance checkboxes in `description`, an optional `environment` (`{path, mode}` where `mode` is `"folder"`, `"git"`, or `"worktree"`; omit for non-code notes or ideas), and free-form `tags` (for example `["project:web", "bug"]`).
 2. Ask the human to approve moving the card into a `requires_approval` column, then call `tabby_card` (`action: "move"`, `approved: true`).
-3. Use `tabby_note` to post concise progress updates or attach any file up to 25 MiB via `media_path` (or inline `media_base64` up to 5 MiB). Humans can attach files directly with **Add attachment** in the card detail panel.
+3. Use `tabby_note` to post concise progress updates or stream file attachments from disk via `media_path` (or inline `media_base64` up to 5 MiB). Humans can attach files directly with **Add attachment** in the card detail panel.
