@@ -185,9 +185,10 @@ type NoteOutput struct {
 }
 
 type ConfigInput struct {
-	Action             string          `json:"action" jsonschema:"Action to perform: get, update, health, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
-	Theme              string          `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
-	ShowPrompts        *bool           `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
+	Action             string                   `json:"action" jsonschema:"Action to perform: get, update, health, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
+	Theme              string                   `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
+	ShowPrompts        *bool                    `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
+	MiniApps           *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan; all default to true)."`
 	DefaultModel       *string         `json:"default_model,omitempty" jsonschema:"Default model identifier for automatic columns when action is update (pass empty string to clear)."`
 	WorkspaceRoots     *[]string       `json:"workspace_roots,omitempty" jsonschema:"List of local directory paths scanned for git workspaces when action is update."`
 	Locked             *bool           `json:"locked,omitempty" jsonschema:"Lock (true) or unlock (false) board layout reconfiguration (creating, deleting, or reordering columns) when action is update."`

@@ -265,7 +265,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		)
 
 	case "update":
-		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil
+		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil || in.MiniApps != nil
 		wantBoard := in.DefaultModel != nil || in.WorkspaceRoots != nil || in.Locked != nil || len(in.Columns) > 0
 
 		settings, err := s.repo.GetSettings(ctx)
@@ -278,6 +278,9 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			}
 			if in.ShowPrompts != nil {
 				settings.ShowPrompts = *in.ShowPrompts
+			}
+			if in.MiniApps != nil {
+				settings.MiniApps = domain.MergeMiniApps(settings.MiniApps, in.MiniApps)
 			}
 			if err := domain.ValidateSettings(settings); err != nil {
 				return mcpui.ErrorResult("Invalid settings: %v.", err), ConfigOutput{}, nil
@@ -328,6 +331,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			if err != nil {
 				return toolErr[ConfigOutput](err)
 			}
+			s.syncMiniAppTools(settings)
 			settingsRev = s.settingsRev.Add(1)
 		}
 

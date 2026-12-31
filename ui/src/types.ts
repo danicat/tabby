@@ -23,9 +23,15 @@ export type ViewMode = 'board' | 'focus' | 'prompts' | 'workflows' | 'tags' | 'a
 export type AttentionKind = 'approval' | 'escalated' | 'paused_column';
 export type ArchiveOutcome = 'completed' | 'aborted';
 
+export interface MiniAppsSettings {
+  enabled?: boolean;
+  apps?: Record<string, boolean>;
+}
+
 export interface Settings {
   theme: ThemePreference | '';
   show_prompts?: boolean;
+  mini_apps?: MiniAppsSettings;
 }
 
 export interface DiscoveredWorkspace {

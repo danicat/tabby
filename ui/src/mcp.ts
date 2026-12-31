@@ -31,6 +31,7 @@ import type {
   FetchMediaPayload,
   ListDirsPayload,
   MediaRef,
+  MiniAppsSettings,
   NotePayload,
   OpenTabbyPayload,
   PlanPayload,
@@ -423,6 +424,7 @@ export class TabbyClient {
       | 'delete_prompt';
     theme?: ThemePreference;
     show_prompts?: boolean;
+    mini_apps?: MiniAppsSettings;
     default_model?: string;
     workspace_roots?: string[];
     locked?: boolean;

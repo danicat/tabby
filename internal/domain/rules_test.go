@@ -265,3 +265,60 @@ func TestTagDefValidationAndNormalization(t *testing.T) {
 		}
 	}
 }
+
+func TestMiniAppsSettingsDefaultsMergeAndValidation(t *testing.T) {
+	// Zero-value settings default all inline mini-apps to enabled.
+	var zero domain.Settings
+	if !zero.IsMiniAppsEnabled() {
+		t.Fatal("expected IsMiniAppsEnabled to default to true")
+	}
+	if !zero.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatal("expected tabby_plan to default to enabled")
+	}
+
+	norm := domain.NormalizeSettings(zero)
+	if norm.Theme != "system" {
+		t.Fatalf("norm.Theme = %q, want system", norm.Theme)
+	}
+	if norm.MiniApps == nil || norm.MiniApps.Enabled == nil || !*norm.MiniApps.Enabled {
+		t.Fatalf("expected normalized MiniApps.Enabled=true, got %+v", norm.MiniApps)
+	}
+	if !norm.MiniApps.Apps[domain.MiniAppPlan] {
+		t.Fatalf("expected normalized Apps[tabby_plan]=true, got %+v", norm.MiniApps.Apps)
+	}
+
+	// Master toggle off gates individual mini-apps without losing per-app preferences.
+	f := false
+	merged := domain.MergeMiniApps(norm.MiniApps, &domain.MiniAppsSettings{Enabled: &f})
+	s := domain.Settings{Theme: "dark", MiniApps: merged}
+	if s.IsMiniAppsEnabled() {
+		t.Fatal("expected master toggle off")
+	}
+	if s.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatal("expected tabby_plan disabled while master toggle is off")
+	}
+	if !s.MiniApps.Apps[domain.MiniAppPlan] {
+		t.Fatal("expected per-app tabby_plan preference to remain true")
+	}
+
+	// Partial per-app patch preserves master toggle.
+	tr := true
+	reEnabled := domain.MergeMiniApps(merged, &domain.MiniAppsSettings{
+		Enabled: &tr,
+		Apps:    map[string]bool{domain.MiniAppPlan: false},
+	})
+	s2 := domain.Settings{Theme: "light", MiniApps: reEnabled}
+	if !s2.IsMiniAppsEnabled() || s2.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatalf("expected master on and tabby_plan off, got %+v", s2.MiniApps)
+	}
+
+	// Unknown mini-app IDs are rejected by ValidateSettings.
+	if err := domain.ValidateSettings(domain.Settings{
+		Theme: "system",
+		MiniApps: &domain.MiniAppsSettings{
+			Apps: map[string]bool{"tabby_unknown": false},
+		},
+	}); err == nil {
+		t.Fatal("expected ValidateSettings to reject unknown mini-app ID")
+	}
+}

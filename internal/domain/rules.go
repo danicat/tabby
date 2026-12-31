@@ -157,13 +157,34 @@ func IsValidColumnState(s ColumnState) bool {
 }
 func IsValidAuthor(a Author) bool { return a == AuthorHuman || a == AuthorAgent }
 
+func IsValidMiniAppID(id string) bool {
+	for _, def := range RegisteredMiniApps() {
+		if def.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func ValidateSettings(s Settings) error {
 	switch strings.TrimSpace(s.Theme) {
 	case "", "system", "light", "dark":
-		return nil
 	default:
 		return fmt.Errorf("invalid theme %q: must be system, light, or dark", s.Theme)
 	}
+	if s.MiniApps != nil {
+		for id := range s.MiniApps.Apps {
+			if !IsValidMiniAppID(id) {
+				defs := RegisteredMiniApps()
+				valid := make([]string, 0, len(defs))
+				for _, def := range defs {
+					valid = append(valid, def.ID)
+				}
+				return fmt.Errorf("unknown inline mini-app %q: valid options are %s", id, strings.Join(valid, ", "))
+			}
+		}
+	}
+	return nil
 }
 
 func ValidateColumns(cols []Column) error {

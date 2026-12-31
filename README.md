@@ -85,7 +85,9 @@ Everything available in the UI is also exposed to your Antigravity chat agent th
 | `tabby_query` | Read filtered or paged board state, a full card with event history, or live run prompts, conversations, and logs. |
 | `tabby_card` | Create, update, move, reorder, delete, clear completed columns, cancel an active run, or retry a card. |
 | `tabby_note` | Add plain-English comments or streaming file attachments from disk (up to 5 MiB for inline base64). |
-| `tabby_config` | Read or update theme, default model, workspace roots, board lock state, columns (create, reorder, replace), workflows, tags, and backend health. |
+| `tabby_config` | Read or update theme, Prompts tab visibility, inline mini-app toggles (`mini_apps`), default model, workspace roots, board lock state, columns (create, reorder, replace), workflows, tags, reusable prompts, and backend health. |
+
+Inline chat mini-apps (`tabby_plan` and upcoming inline mini-apps) are enabled by default out of the box. You can disable all inline mini-apps or toggle individual ones in **Settings → Inline mini-apps** or via `tabby_config` (`mini_apps`). Disabling a mini-app unregisters its MCP tool immediately and notifies connected clients (`tools/list_changed`) so your agent routes cleanly to plain chat or an external canvas with zero tool conflicts; re-enabling restores the tool without restarting Tabby.
 
 ---
 

@@ -156,7 +156,7 @@ func (s *Store) GetSettings(ctx context.Context) (domain.Settings, error) {
 	raw, err := os.ReadFile(s.settingsPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return domain.Settings{Theme: "system"}, nil
+			return domain.NormalizeSettings(domain.Settings{Theme: "system"}), nil
 		}
 		return domain.Settings{}, err
 	}
@@ -164,10 +164,7 @@ func (s *Store) GetSettings(ctx context.Context) (domain.Settings, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return domain.Settings{}, fmt.Errorf("parse settings: %w", err)
 	}
-	if out.Theme == "" {
-		out.Theme = "system"
-	}
-	return out, nil
+	return domain.NormalizeSettings(out), nil
 }
 
 func (s *Store) SaveSettings(ctx context.Context, in domain.Settings) error {
@@ -177,9 +174,7 @@ func (s *Store) SaveSettings(ctx context.Context, in domain.Settings) error {
 	if err := domain.ValidateSettings(in); err != nil {
 		return fmt.Errorf("%w: %v", store.ErrInvalidInput, err)
 	}
-	if strings.TrimSpace(in.Theme) == "" {
-		in.Theme = "system"
-	}
+	in = domain.NormalizeSettings(in)
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	raw, err := json.MarshalIndent(in, "", "  ")

@@ -36,6 +36,7 @@ import {
   type ColumnState,
   type DiscoveredWorkspace,
   type LiveRun,
+  type MiniAppsSettings,
   type OpenTabbyPayload,
   type PlanPayload,
   type PromptDef,
@@ -630,6 +631,7 @@ export function useTabbyBoard({
   const handleSaveGlobalSettings = async (patch: {
     theme: ThemePreference;
     show_prompts: boolean;
+    mini_apps: MiniAppsSettings;
     default_model: string;
     workspace_roots: string[];
   }) => {
@@ -640,6 +642,7 @@ export function useTabbyBoard({
       action: 'update',
       theme: nextTheme,
       show_prompts: patch.show_prompts,
+      mini_apps: patch.mini_apps,
       default_model: patch.default_model,
       workspace_roots: patch.workspace_roots,
     });

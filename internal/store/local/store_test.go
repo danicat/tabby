@@ -72,6 +72,40 @@ func TestFlatLayoutDefaultBoardAndSettings(t *testing.T) {
 	if got, err = s.GetSettings(ctx); err != nil || got.Theme != "dark" {
 		t.Fatalf("loaded settings mismatch: %+v err=%v", got, err)
 	}
+	if !got.IsMiniAppsEnabled() || !got.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatalf("expected mini-apps enabled by default on upgraded settings, got %+v", got.MiniApps)
+	}
+
+	// Legacy settings.json without mini_apps field upgrades cleanly with defaults enabled.
+	if err := os.WriteFile(settingsPath, []byte(`{"theme":"light"}`+"\n"), 0o600); err != nil {
+		t.Fatalf("write legacy settings: %v", err)
+	}
+	upgraded, err := s.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetSettings legacy: %v", err)
+	}
+	if upgraded.Theme != "light" || !upgraded.IsMiniAppsEnabled() || !upgraded.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatalf("legacy settings did not default mini_apps to enabled: %+v", upgraded)
+	}
+
+	// Persisting explicit mini_apps toggles round-trips cleanly.
+	disabled := false
+	if err := s.SaveSettings(ctx, domain.Settings{
+		Theme: "dark",
+		MiniApps: &domain.MiniAppsSettings{
+			Enabled: &disabled,
+			Apps:    map[string]bool{domain.MiniAppPlan: false},
+		},
+	}); err != nil {
+		t.Fatalf("SaveSettings mini_apps: %v", err)
+	}
+	reloaded, err := s.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetSettings reloaded: %v", err)
+	}
+	if reloaded.IsMiniAppsEnabled() || reloaded.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatalf("expected persisted disabled mini_apps, got %+v", reloaded.MiniApps)
+	}
 }
 
 func TestBoardRevisionConflictAndNonEmptyColumnGuard(t *testing.T) {

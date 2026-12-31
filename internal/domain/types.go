@@ -88,10 +88,122 @@ func (e *InvalidEnvModeError) Error() string {
 	return "invalid environment mode " + `"` + e.Mode + `": must be folder, git, or worktree`
 }
 
+// MiniAppID constants identify registered Tabby inline chat mini-apps.
+const (
+	MiniAppPlan = "tabby_plan"
+)
+
+// MiniAppDef describes a registered Tabby inline chat mini-app.
+type MiniAppDef struct {
+	ID          string `json:"id" yaml:"id"`
+	Label       string `json:"label" yaml:"label"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+}
+
+// RegisteredMiniApps returns all registered Tabby inline chat mini-apps in display order.
+func RegisteredMiniApps() []MiniAppDef {
+	return []MiniAppDef{
+		{
+			ID:          MiniAppPlan,
+			Label:       "Sprint Planner",
+			Description: "Organize Backlog, Ready, and Discuss cards directly in chat.",
+		},
+	}
+}
+
+// MiniAppsSettings controls Tabby's inline chat mini-apps.
+// Omitted fields default to enabled (true) so fresh and upgraded boards keep
+// all inline mini-apps active out of the box.
+type MiniAppsSettings struct {
+	Enabled *bool           `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Apps    map[string]bool `json:"apps,omitempty" yaml:"apps,omitempty"`
+}
+
 // Settings holds host-local UI preferences stored in ${PLUGIN_DATA}/settings.json.
 type Settings struct {
-	Theme       string `json:"theme" yaml:"theme"`
-	ShowPrompts bool   `json:"show_prompts,omitempty" yaml:"show_prompts,omitempty"`
+	Theme       string            `json:"theme" yaml:"theme"`
+	ShowPrompts bool              `json:"show_prompts,omitempty" yaml:"show_prompts,omitempty"`
+	MiniApps    *MiniAppsSettings `json:"mini_apps,omitempty" yaml:"mini_apps,omitempty"`
+}
+
+// IsMiniAppsEnabled reports whether the master inline mini-apps toggle is enabled.
+// Defaults to true when omitted.
+func (s Settings) IsMiniAppsEnabled() bool {
+	return s.MiniApps == nil || s.MiniApps.Enabled == nil || *s.MiniApps.Enabled
+}
+
+// IsMiniAppEnabled reports whether a specific inline mini-app is effectively enabled.
+// Returns false when the master toggle is off; otherwise defaults to true when omitted.
+func (s Settings) IsMiniAppEnabled(id string) bool {
+	if !s.IsMiniAppsEnabled() {
+		return false
+	}
+	if s.MiniApps != nil && s.MiniApps.Apps != nil {
+		if enabled, ok := s.MiniApps.Apps[id]; ok {
+			return enabled
+		}
+	}
+	return true
+}
+
+// NormalizeSettings returns a copy of s with default Theme and normalized MiniApps
+// (master enabled defaulting to true and every registered mini-app defaulting to true).
+func NormalizeSettings(s Settings) Settings {
+	if strings.TrimSpace(s.Theme) == "" {
+		s.Theme = "system"
+	} else {
+		s.Theme = strings.TrimSpace(s.Theme)
+	}
+	master := s.IsMiniAppsEnabled()
+	defs := RegisteredMiniApps()
+	apps := make(map[string]bool, len(defs))
+	for _, def := range defs {
+		enabled := true
+		if s.MiniApps != nil && s.MiniApps.Apps != nil {
+			if v, ok := s.MiniApps.Apps[def.ID]; ok {
+				enabled = v
+			}
+		}
+		apps[def.ID] = enabled
+	}
+	s.MiniApps = &MiniAppsSettings{
+		Enabled: &master,
+		Apps:    apps,
+	}
+	return s
+}
+
+// MergeMiniApps merges an incoming partial MiniAppsSettings patch onto base
+// without discarding omitted fields. Unknown keys are retained so ValidateSettings
+// can report them cleanly.
+func MergeMiniApps(base *MiniAppsSettings, patch *MiniAppsSettings) *MiniAppsSettings {
+	if patch == nil {
+		return base
+	}
+	master := true
+	if base != nil && base.Enabled != nil {
+		master = *base.Enabled
+	}
+	if patch.Enabled != nil {
+		master = *patch.Enabled
+	}
+	defs := RegisteredMiniApps()
+	apps := make(map[string]bool, len(defs)+len(patch.Apps))
+	for _, def := range defs {
+		apps[def.ID] = true
+	}
+	if base != nil {
+		for k, v := range base.Apps {
+			apps[k] = v
+		}
+	}
+	for k, v := range patch.Apps {
+		apps[strings.TrimSpace(k)] = v
+	}
+	return &MiniAppsSettings{
+		Enabled: &master,
+		Apps:    apps,
+	}
 }
 
 // DiscoveredWorkspace represents a git repository discovered under configured workspace roots.

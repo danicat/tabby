@@ -330,6 +330,7 @@ func formatConfigGetText(
 	fmt.Fprintf(&sb, "Tabby config (board revision %d, settings revision %d)\n", b.Revision, settingsRev)
 	fmt.Fprintf(&sb, "Theme: %s\n", dashIfEmpty(settings.Theme))
 	fmt.Fprintf(&sb, "Show Prompts tab: %t\n", settings.ShowPrompts)
+	fmt.Fprintf(&sb, "Inline mini-apps: %s\n", formatMiniAppsSummary(settings))
 	fmt.Fprintf(&sb, "Default model: %s\n", dashIfEmpty(b.DefaultModel))
 	if len(b.WorkspaceRoots) == 0 {
 		sb.WriteString("Workspace roots: (none)\n")
@@ -493,6 +494,28 @@ func formatTagSummaryLine(t domain.TagDef) string {
 	default:
 		return fmt.Sprintf("- %s", t.Name)
 	}
+}
+
+func formatMiniAppsSummary(settings domain.Settings) string {
+	state := "enabled"
+	if !settings.IsMiniAppsEnabled() {
+		state = "disabled"
+	}
+	defs := domain.RegisteredMiniApps()
+	if len(defs) == 0 {
+		return state
+	}
+	parts := make([]string, 0, len(defs))
+	for _, def := range defs {
+		val := "on"
+		if settings.MiniApps != nil && settings.MiniApps.Apps != nil {
+			if enabled, ok := settings.MiniApps.Apps[def.ID]; ok && !enabled {
+				val = "off"
+			}
+		}
+		parts = append(parts, fmt.Sprintf("%s=%s", def.ID, val))
+	}
+	return fmt.Sprintf("%s (%s)", state, strings.Join(parts, ", "))
 }
 
 func formatGateList(gates []domain.GateCmd) string {

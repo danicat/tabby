@@ -5293,6 +5293,33 @@ body.tabby-inline-mode {
   min-width: 0;
 }
 
+.tabby-settings-miniapps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tabby-settings-miniapps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 14px;
+  border-left: 2px solid var(--ui-border-subtle);
+  margin-left: 6px;
+}
+
+.tabby-settings-miniapps-list.is-disabled {
+  opacity: 0.55;
+}
+
+.tabby-settings-miniapps-list.is-disabled .tabby-settings-subtoggle-row {
+  cursor: not-allowed;
+}
+
+.tabby-settings-subtoggle-row {
+  padding: 7px 10px;
+}
+
 /* Side-Pane Companion (aux_pane, Cat-Verse Kit 4-zone layout) */
 .tabby-sidepane {
   height: 100vh;

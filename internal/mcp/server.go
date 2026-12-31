@@ -15,6 +15,7 @@ import (
 
 	"github.com/danicat/mcp-app-kit/mcpui"
 	"github.com/danicat/tabby/internal/backend"
+	"github.com/danicat/tabby/internal/domain"
 	"github.com/danicat/tabby/internal/store"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -35,6 +36,10 @@ type Server struct {
 	uploadDir   string
 
 	settingsRev atomic.Uint64
+
+	miniAppsMu         sync.Mutex
+	registeredMiniApps map[string]bool
+	inlinePlanMeta     sdkmcp.Meta
 
 	subMu sync.Mutex
 	subs  map[*sdkmcp.ServerSession]map[string]struct{}
@@ -65,10 +70,11 @@ func New(cfg Config) (*Server, error) {
 		backend:     cfg.Backend,
 		orch:        cfg.Orchestrator,
 		appHTML:     cfg.AppHTML,
-		appHTMLPath: strings.TrimSpace(cfg.AppHTMLPath),
-		uploadDir:   strings.TrimSpace(cfg.UploadDir),
-		subs:        make(map[*sdkmcp.ServerSession]map[string]struct{}),
-		uploads:     make(map[string]*stagedUpload),
+		appHTMLPath:        strings.TrimSpace(cfg.AppHTMLPath),
+		uploadDir:          strings.TrimSpace(cfg.UploadDir),
+		registeredMiniApps: make(map[string]bool),
+		subs:               make(map[*sdkmcp.ServerSession]map[string]struct{}),
+		uploads:            make(map[string]*stagedUpload),
 	}
 	s.settingsRev.Store(1)
 
@@ -189,6 +195,7 @@ func (s *Server) registerTools() error {
 	if err != nil {
 		return fmt.Errorf("build tabby_plan metadata: %w", err)
 	}
+	s.inlinePlanMeta = inlinePlanMeta
 	modelAppMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
 		Visibility: []string{"model", "app"},
 	})
@@ -202,20 +209,13 @@ func (s *Server) registerTools() error {
 		return fmt.Errorf("build app-only tool metadata: %w", err)
 	}
 
-	// 6 model-visible tools.
+	// Core model-visible tools (inline mini-app tools are registered dynamically below).
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "open_tabby",
 		Title:       "Tabby",
 		Description: "Open the Tabby board UI (optionally focused on card_id) and return the board, cards, workspaces, workflows, tags, attention queue, and live runs.",
 		Meta:        openMeta,
 	}, s.handleOpenTabby)
-
-	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
-		Name:        "tabby_plan",
-		Title:       "Tabby Sprint Planner",
-		Description: "Render a compact 3-tab inline planner (Backlog, Ready, Discuss) directly in chat with card TL;DRs so the user can move cards freely between tabs, add new ideas to Discuss, and send their plan back to chat.",
-		Meta:        inlinePlanMeta,
-	}, s.handlePlan)
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_query",
@@ -237,9 +237,16 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_config",
-		Description: "Read or configure Tabby settings, columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, gc_blobs, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
+		Description: "Read or configure Tabby settings, columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, mini_apps, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, gc_blobs, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
 		Meta:        modelAppMeta,
 	}, s.handleConfig)
+
+	// Dynamically register enabled inline mini-app tools based on persisted Settings.
+	settings, err := s.repo.GetSettings(context.Background())
+	if err != nil {
+		return fmt.Errorf("load settings for mini-app tools: %w", err)
+	}
+	s.syncMiniAppTools(settings)
 
 	// 5 app-only transport tools (visibility: ["app"] + io.modelcontextprotocol/ui session gate).
 	mcpui.AddAppTool(s.srv, &sdkmcp.Tool{
@@ -273,6 +280,42 @@ func (s *Server) registerTools() error {
 	}, s.handleAppListDirs)
 
 	return nil
+}
+
+// syncMiniAppTools registers newly enabled inline mini-app tools and unregisters
+// newly disabled ones. The underlying MCP SDK automatically emits
+// notifications/tools/list_changed to connected clients when tools are added or removed.
+func (s *Server) syncMiniAppTools(settings domain.Settings) {
+	s.miniAppsMu.Lock()
+	defer s.miniAppsMu.Unlock()
+
+	var toRemove []string
+	for _, def := range domain.RegisteredMiniApps() {
+		want := settings.IsMiniAppEnabled(def.ID)
+		have := s.registeredMiniApps[def.ID]
+		if want && !have {
+			s.addMiniAppToolLocked(def.ID)
+			s.registeredMiniApps[def.ID] = true
+		} else if !want && have {
+			toRemove = append(toRemove, def.ID)
+			delete(s.registeredMiniApps, def.ID)
+		}
+	}
+	if len(toRemove) > 0 {
+		s.srv.RemoveTools(toRemove...)
+	}
+}
+
+func (s *Server) addMiniAppToolLocked(id string) {
+	switch id {
+	case domain.MiniAppPlan:
+		sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+			Name:        domain.MiniAppPlan,
+			Title:       "Tabby Sprint Planner",
+			Description: "Render a compact 3-tab inline planner (Backlog, Ready, Discuss) directly in chat with card TL;DRs so the user can move cards freely between tabs, add new ideas to Discuss, and send their plan back to chat.",
+			Meta:        s.inlinePlanMeta,
+		}, s.handlePlan)
+	}
 }
 
 func (s *Server) pruneClosedSessionsLocked() {

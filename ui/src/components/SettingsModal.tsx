@@ -20,9 +20,24 @@ import { IconClose, TabbyLogo } from '../icons';
 import type {
   Board,
   DiscoveredWorkspace,
+  MiniAppsSettings,
   Settings,
   ThemePreference,
 } from '../types';
+
+interface MiniAppOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
+const REGISTERED_MINI_APPS: readonly MiniAppOption[] = [
+  {
+    id: 'tabby_plan',
+    label: 'Sprint Planner',
+    description: 'Organize Backlog, Ready, and Discuss cards directly in chat.',
+  },
+];
 
 interface SettingsModalProps {
   open: boolean;
@@ -33,6 +48,7 @@ interface SettingsModalProps {
   onSaveSettings: (patch: {
     theme: ThemePreference;
     show_prompts: boolean;
+    mini_apps: MiniAppsSettings;
     default_model: string;
     workspace_roots: string[];
   }) => Promise<void>;
@@ -52,6 +68,8 @@ export function SettingsModal({
 
   const [theme, setTheme] = useState<ThemePreference>('system');
   const [showPrompts, setShowPrompts] = useState(false);
+  const [miniAppsEnabled, setMiniAppsEnabled] = useState(true);
+  const [miniAppStates, setMiniAppStates] = useState<Record<string, boolean>>({});
   const [defaultModel, setDefaultModel] = useState('');
   const [rootsRaw, setRootsRaw] = useState('');
   const [saving, setSaving] = useState(false);
@@ -66,6 +84,19 @@ export function SettingsModal({
           : 'system',
       );
       setShowPrompts(Boolean(settings.show_prompts));
+      setMiniAppsEnabled(settings.mini_apps?.enabled ?? true);
+      const nextApps: Record<string, boolean> = {};
+      for (const app of REGISTERED_MINI_APPS) {
+        nextApps[app.id] = settings.mini_apps?.apps?.[app.id] ?? true;
+      }
+      if (settings.mini_apps?.apps) {
+        for (const [id, enabled] of Object.entries(settings.mini_apps.apps)) {
+          if (!(id in nextApps)) {
+            nextApps[id] = enabled;
+          }
+        }
+      }
+      setMiniAppStates(nextApps);
       setDefaultModel(board?.default_model ?? '');
       setRootsRaw((board?.workspace_roots ?? []).join('\n'));
       setSaving(false);
@@ -78,6 +109,17 @@ export function SettingsModal({
 
   if (!open) return null;
 
+  const miniAppOptions: MiniAppOption[] = [...REGISTERED_MINI_APPS];
+  for (const id of Object.keys(miniAppStates)) {
+    if (!miniAppOptions.some((opt) => opt.id === id)) {
+      miniAppOptions.push({
+        id,
+        label: id,
+        description: 'Inline chat mini-app.',
+      });
+    }
+  }
+
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
     setSaving(true);
@@ -89,6 +131,10 @@ export function SettingsModal({
       await onSaveSettings({
         theme,
         show_prompts: showPrompts,
+        mini_apps: {
+          enabled: miniAppsEnabled,
+          apps: miniAppStates,
+        },
         default_model: defaultModel.trim(),
         workspace_roots: workspaceRoots,
       });
@@ -211,6 +257,49 @@ export function SettingsModal({
               </span>
             </span>
           </label>
+
+          <div class="kit-field tabby-settings-miniapps">
+            <span class="kit-label">Inline mini-apps</span>
+            <label class="tabby-settings-toggle-row">
+              <input
+                type="checkbox"
+                class="tabby-inline-checkbox"
+                checked={miniAppsEnabled}
+                disabled={saving}
+                onChange={(e) => setMiniAppsEnabled((e.target as HTMLInputElement).checked)}
+              />
+              <span class="tabby-settings-toggle-copy">
+                <span class="kit-label">Enable inline mini-apps</span>
+                <span class="tabby-muted-text">
+                  Show interactive mini-apps in chat. Turn off to use plain text or an external canvas.
+                </span>
+              </span>
+            </label>
+            <div
+              class={`tabby-settings-miniapps-list${miniAppsEnabled ? '' : ' is-disabled'}`}
+              role="group"
+              aria-label="Individual inline mini-apps"
+            >
+              {miniAppOptions.map((app) => (
+                <label key={app.id} class="tabby-settings-toggle-row tabby-settings-subtoggle-row">
+                  <input
+                    type="checkbox"
+                    class="tabby-inline-checkbox"
+                    checked={miniAppStates[app.id] ?? true}
+                    disabled={saving || !miniAppsEnabled}
+                    onChange={(e) => {
+                      const checked = (e.target as HTMLInputElement).checked;
+                      setMiniAppStates((prev) => ({ ...prev, [app.id]: checked }));
+                    }}
+                  />
+                  <span class="tabby-settings-toggle-copy">
+                    <span class="kit-label">{app.label}</span>
+                    <span class="tabby-muted-text">{app.description}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div class="kit-settings-footer">

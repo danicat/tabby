@@ -3,11 +3,17 @@
 package mcp_test
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/danicat/mcp-app-kit/mcpui"
 	"github.com/danicat/tabby/internal/domain"
 	tabbymcp "github.com/danicat/tabby/internal/mcp"
+	localstore "github.com/danicat/tabby/internal/store/local"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -144,5 +150,198 @@ func TestTabbyPlanDefaultsTLDRAndValidation(t *testing.T) {
 	}
 	if customOut.BacklogColumnID != "inbox" || customOut.ReadyColumnID != "inbox" {
 		t.Fatalf("custom planning columns = (%q, %q), want (inbox, inbox) without targeting automatic column", customOut.BacklogColumnID, customOut.ReadyColumnID)
+	}
+}
+
+func TestMiniAppsDynamicToolTogglingAndListChanged(t *testing.T) {
+	h := newTestHarness(t)
+
+	var listChangedCount atomic.Int32
+	listChangedCh := make(chan struct{}, 8)
+
+	ctx := t.Context()
+	st, ct := sdkmcp.NewInMemoryTransports()
+	if _, err := h.srv.MCPServer().Connect(ctx, st, nil); err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	client := sdkmcp.NewClient(
+		&sdkmcp.Implementation{Name: "test-client", Version: "1.0.0"},
+		&sdkmcp.ClientOptions{
+			Capabilities: &sdkmcp.ClientCapabilities{
+				Extensions: map[string]any{
+					mcpui.UIExtensionID: map[string]any{"mimeTypes": []string{"text/html;profile=mcp-app"}},
+				},
+			},
+			ToolListChangedHandler: func(_ context.Context, _ *sdkmcp.ToolListChangedRequest) {
+				listChangedCount.Add(1)
+				select {
+				case listChangedCh <- struct{}{}:
+				default:
+				}
+			},
+		},
+	)
+	sess, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() { _ = sess.Close() })
+
+	hasTool := func(name string) bool {
+		listed, err := sess.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatalf("ListTools: %v", err)
+		}
+		for _, tool := range listed.Tools {
+			if tool.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+
+	waitListChanged := func(step string) {
+		t.Helper()
+		select {
+		case <-listChangedCh:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for notifications/tools/list_changed during %s", step)
+		}
+	}
+
+	// 1. Fresh board defaults to tabby_plan enabled and registered.
+	if !hasTool(domain.MiniAppPlan) {
+		t.Fatal("expected tabby_plan to be registered by default")
+	}
+	resGet, cfgGet := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{"action": "get"})
+	if resGet.IsError || cfgGet.Settings == nil || !cfgGet.Settings.IsMiniAppsEnabled() || !cfgGet.Settings.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatalf("tabby_config get did not return default enabled mini_apps: %+v", cfgGet.Settings)
+	}
+
+	// 2. Disabling tabby_plan via per-app flag unregisters the tool and emits tools/list_changed.
+	resDisable, cfgDisable := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action": "update",
+		"mini_apps": map[string]any{
+			"apps": map[string]any{domain.MiniAppPlan: false},
+		},
+	})
+	if resDisable.IsError {
+		t.Fatalf("disable tabby_plan failed: %+v", resDisable)
+	}
+	if cfgDisable.Settings == nil || !cfgDisable.Settings.IsMiniAppsEnabled() || cfgDisable.Settings.IsMiniAppEnabled(domain.MiniAppPlan) {
+		t.Fatalf("unexpected settings after per-app disable: %+v", cfgDisable.Settings)
+	}
+	waitListChanged("per-app disable")
+	if hasTool(domain.MiniAppPlan) {
+		t.Fatal("expected tabby_plan to be unregistered after disabling")
+	}
+
+	// 3. Updating an unrelated setting (theme) does NOT emit spurious tools/list_changed.
+	before := listChangedCount.Load()
+	resTheme, _ := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action": "update",
+		"theme":  "dark",
+	})
+	if resTheme.IsError {
+		t.Fatalf("theme update failed: %+v", resTheme)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := listChangedCount.Load(); got != before {
+		t.Fatalf("expected no tools/list_changed on theme update, count went %d -> %d", before, got)
+	}
+
+	// 4. Re-enabling tabby_plan registers the tool immediately and emits tools/list_changed.
+	resEnable, _ := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action": "update",
+		"mini_apps": map[string]any{
+			"apps": map[string]any{domain.MiniAppPlan: true},
+		},
+	})
+	if resEnable.IsError {
+		t.Fatalf("re-enable tabby_plan failed: %+v", resEnable)
+	}
+	waitListChanged("per-app re-enable")
+	if !hasTool(domain.MiniAppPlan) {
+		t.Fatal("expected tabby_plan to be re-registered after re-enabling")
+	}
+	resPlan, _ := callToolJSON[tabbymcp.PlanOutput](t, sess, domain.MiniAppPlan, map[string]any{})
+	if resPlan.IsError {
+		t.Fatalf("calling re-enabled tabby_plan failed: %+v", resPlan)
+	}
+
+	// 5. Master toggle off unregisters tabby_plan while preserving per-app preference;
+	// turning master toggle back on restores tabby_plan immediately.
+	resMasterOff, cfgMasterOff := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action":    "update",
+		"mini_apps": map[string]any{"enabled": false},
+	})
+	if resMasterOff.IsError {
+		t.Fatalf("master toggle off failed: %+v", resMasterOff)
+	}
+	if cfgMasterOff.Settings == nil || cfgMasterOff.Settings.IsMiniAppsEnabled() || !cfgMasterOff.Settings.MiniApps.Apps[domain.MiniAppPlan] {
+		t.Fatalf("master toggle off should preserve per-app true: %+v", cfgMasterOff.Settings)
+	}
+	waitListChanged("master toggle off")
+	if hasTool(domain.MiniAppPlan) {
+		t.Fatal("expected tabby_plan to be unregistered when master toggle is off")
+	}
+
+	resMasterOn, _ := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action":    "update",
+		"mini_apps": map[string]any{"enabled": true},
+	})
+	if resMasterOn.IsError {
+		t.Fatalf("master toggle on failed: %+v", resMasterOn)
+	}
+	waitListChanged("master toggle on")
+	if !hasTool(domain.MiniAppPlan) {
+		t.Fatal("expected tabby_plan to be restored when master toggle is re-enabled")
+	}
+
+	// 6. Unknown mini-app ID fails cleanly without altering settings.
+	resBad, _ := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action": "update",
+		"mini_apps": map[string]any{
+			"apps": map[string]any{"tabby_nonexistent": false},
+		},
+	})
+	if !resBad.IsError {
+		t.Fatal("expected error for unknown mini-app ID")
+	}
+
+	// 7. Server startup honors persisted disabled mini-apps without registering them.
+	dir2 := t.TempDir()
+	repo2, err := localstore.New(dir2, filepath.Join(dir2, "settings.json"))
+	if err != nil {
+		t.Fatalf("localstore.New: %v", err)
+	}
+	disabled := false
+	if err := repo2.SaveSettings(ctx, domain.Settings{
+		Theme:    "system",
+		MiniApps: &domain.MiniAppsSettings{Enabled: &disabled},
+	}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	srv2, err := tabbymcp.New(tabbymcp.Config{
+		Repo:         repo2,
+		Backend:      &stubBackend{},
+		Orchestrator: &stubOrch{logs: make(map[string]string)},
+		AppHTML:      []byte("<!doctype html><html><body>Tabby Test UI</body></html>"),
+		UploadDir:    filepath.Join(dir2, "uploads"),
+		Version:      "0.1.0-test",
+	})
+	if err != nil {
+		t.Fatalf("tabbymcp.New: %v", err)
+	}
+	t.Cleanup(func() { _ = srv2.Close() })
+	sess2 := connectClient(t, srv2, true, nil)
+	listed2, err := sess2.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools srv2: %v", err)
+	}
+	for _, tool := range listed2.Tools {
+		if tool.Name == domain.MiniAppPlan {
+			t.Fatal("expected tabby_plan to remain unregistered when disabled on startup")
+		}
 	}
 }
