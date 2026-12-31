@@ -6,9 +6,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/danicat/tabby/internal/domain"
 )
+
+// DefaultBlobGCGraceWindow protects in-flight uploads (such as staged UI
+// uploads or notes created shortly after PutBlob) from premature deletion.
+const DefaultBlobGCGraceWindow = 15 * time.Minute
 
 var (
 	ErrNotFound         = errors.New("not found")
@@ -67,6 +72,7 @@ type Repository interface {
 	PutBlob(ctx context.Context, fileName string, r io.Reader) (domain.MediaRef, error)
 	StatBlob(ctx context.Context, blobID string) (domain.MediaRef, error)
 	OpenBlob(ctx context.Context, blobID string) (io.ReadSeekCloser, string, error)
+	SweepOrphanBlobs(ctx context.Context, graceWindow time.Duration) (domain.BlobGCResult, error)
 
 	DiscoverWorkspaces(ctx context.Context) ([]domain.DiscoveredWorkspace, error)
 }

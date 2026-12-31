@@ -2042,3 +2042,67 @@ func TestSubscriptionValidationAndCaps(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestConfigGCBlobs(t *testing.T) {
+	h := newTestHarness(t)
+	sess := connectClient(t, h.srv, false, nil)
+
+	// Create two cards and upload a kept blob and an orphan blob.
+	res, c1 := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "create", "title": "Keep Blob Card",
+	})
+	if res.IsError || c1.Card == nil {
+		t.Fatalf("create card 1 failed: %+v", res)
+	}
+	keepRef, err := h.repo.PutBlob(t.Context(), "keep.txt", strings.NewReader("referenced blob"))
+	if err != nil {
+		t.Fatalf("PutBlob keep: %v", err)
+	}
+	res, _ = callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+		"card_id": c1.Card.ID, "body": "attach keep", "media_blob_ids": []string{keepRef.BlobID},
+	})
+	if res.IsError {
+		t.Fatalf("tabby_note failed: %+v", res)
+	}
+
+	orphanRef, err := h.repo.PutBlob(t.Context(), "orphan.txt", strings.NewReader("unreferenced orphan blob"))
+	if err != nil {
+		t.Fatalf("PutBlob orphan: %v", err)
+	}
+
+	// Negative grace_window_sec must return a tool error.
+	res, _ = callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action": "gc_blobs", "grace_window_sec": -1,
+	})
+	if !res.IsError {
+		t.Fatal("expected error for negative grace_window_sec")
+	}
+
+	// Default grace window skips the fresh orphan blob.
+	res, gcDefault := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action": "gc_blobs",
+	})
+	if res.IsError || gcDefault.BlobGC == nil {
+		t.Fatalf("gc_blobs default failed: %+v %+v", res, gcDefault)
+	}
+	if gcDefault.BlobGC.ScannedBlobs != 2 || gcDefault.BlobGC.ReferencedBlobs != 1 || gcDefault.BlobGC.GraceSkipped != 1 || gcDefault.BlobGC.DeletedBlobs != 0 {
+		t.Fatalf("unexpected default gc_blobs result: %+v", gcDefault.BlobGC)
+	}
+
+	// grace_window_sec: 0 reclaims the orphan while preserving the referenced blob.
+	res, gcNow := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action": "gc_blobs", "grace_window_sec": 0,
+	})
+	if res.IsError || gcNow.BlobGC == nil {
+		t.Fatalf("gc_blobs grace=0 failed: %+v %+v", res, gcNow)
+	}
+	if gcNow.BlobGC.DeletedBlobs != 1 || gcNow.BlobGC.ReferencedBlobs != 1 || gcNow.BlobGC.ReclaimedBytes <= 0 {
+		t.Fatalf("unexpected immediate gc_blobs result: %+v", gcNow.BlobGC)
+	}
+	if _, err := h.repo.StatBlob(t.Context(), keepRef.BlobID); err != nil {
+		t.Fatalf("expected kept blob preserved: %v", err)
+	}
+	if _, err := h.repo.StatBlob(t.Context(), orphanRef.BlobID); err == nil {
+		t.Fatalf("expected orphan blob deleted")
+	}
+}

@@ -469,6 +469,16 @@ type MediaRef struct {
 	SizeBytes int64     `json:"size_bytes" yaml:"size_bytes"`
 }
 
+// BlobGCResult summarizes one ref-counted garbage collection sweep of blobs/.
+type BlobGCResult struct {
+	ScannedBlobs    int      `json:"scanned_blobs"`
+	ReferencedBlobs int      `json:"referenced_blobs"`
+	GraceSkipped    int      `json:"grace_skipped"`
+	DeletedBlobs    int      `json:"deleted_blobs"`
+	ReclaimedBytes  int64    `json:"reclaimed_bytes"`
+	DeletedIDs      []string `json:"deleted_ids,omitempty"`
+}
+
 type Event struct {
 	ID        string     `json:"id"`
 	CardID    string     `json:"card_id"`

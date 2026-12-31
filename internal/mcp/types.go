@@ -185,7 +185,7 @@ type NoteOutput struct {
 }
 
 type ConfigInput struct {
-	Action             string          `json:"action" jsonschema:"Action to perform: get, update, health, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
+	Action             string          `json:"action" jsonschema:"Action to perform: get, update, health, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
 	Theme              string          `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
 	ShowPrompts        *bool           `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
 	DefaultModel       *string         `json:"default_model,omitempty" jsonschema:"Default model identifier for automatic columns when action is update (pass empty string to clear)."`
@@ -205,6 +205,7 @@ type ConfigInput struct {
 	PromptName         string          `json:"prompt_name,omitempty" jsonschema:"Reusable prompt name (for example PO: Game Studio). Required for save_prompt and delete_prompt."`
 	PromptPreviousName string          `json:"prompt_previous_name,omitempty" jsonschema:"Optional previous prompt name when renaming an existing prompt via save_prompt."`
 	PromptBody         string          `json:"prompt_body,omitempty" jsonschema:"Reusable prompt text to store for save_prompt."`
+	GraceWindowSec     *int            `json:"grace_window_sec,omitempty" jsonschema:"Optional grace window in seconds for action gc_blobs (defaults to 900 seconds; pass 0 to reclaim all currently unreferenced blobs immediately)."`
 }
 
 type HealthStatus struct {
@@ -226,6 +227,7 @@ type ConfigOutput struct {
 	Prompt           *domain.Prompt                `json:"prompt,omitempty"`
 	Prompts          *[]domain.Prompt              `json:"prompts,omitempty"`
 	Health           *HealthStatus                 `json:"health,omitempty"`
+	BlobGC           *domain.BlobGCResult          `json:"blob_gc,omitempty"`
 }
 
 type AppSyncInput struct {

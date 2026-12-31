@@ -6,9 +6,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/danicat/mcp-app-kit/mcpui"
 	"github.com/danicat/tabby/internal/domain"
+	"github.com/danicat/tabby/internal/store"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -670,8 +672,30 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		}
 		return mcpui.StructuredResult(health.Message, ConfigOutput{OK: true, Health: &health})
 
+	case "gc_blobs":
+		grace := store.DefaultBlobGCGraceWindow
+		if in.GraceWindowSec != nil {
+			if *in.GraceWindowSec < 0 {
+				return mcpui.ErrorResult("grace_window_sec must be non-negative."), ConfigOutput{}, nil
+			}
+			grace = time.Duration(*in.GraceWindowSec) * time.Second
+		}
+		res, err := s.repo.SweepOrphanBlobs(ctx, grace)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		var summary string
+		if res.DeletedBlobs == 0 {
+			summary = fmt.Sprintf("Blob cleanup complete: scanned %d blob(s) (%d referenced, %d within grace window); no orphaned blobs deleted.",
+				res.ScannedBlobs, res.ReferencedBlobs, res.GraceSkipped)
+		} else {
+			summary = fmt.Sprintf("Blob cleanup complete: deleted %d orphaned blob(s), reclaiming %d bytes (%d referenced, %d within grace window).",
+				res.DeletedBlobs, res.ReclaimedBytes, res.ReferencedBlobs, res.GraceSkipped)
+		}
+		return mcpui.StructuredResult(summary, ConfigOutput{OK: true, BlobGC: &res})
+
 	default:
-		return mcpui.ErrorResult("Invalid action %q: use get, update, health, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt.", in.Action), ConfigOutput{}, nil
+		return mcpui.ErrorResult("Invalid action %q: use get, update, health, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt.", in.Action), ConfigOutput{}, nil
 	}
 }
 

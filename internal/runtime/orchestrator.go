@@ -27,14 +27,15 @@ import (
 )
 
 const (
-	defaultTickInterval = 10 * time.Second
-	defaultIdleTimeout  = 20 * time.Minute
-	defaultHardTimeout  = 60 * time.Minute
-	defaultLeaseTTL     = 25 * time.Minute
-	shutdownTimeout     = 10 * time.Second
-	maxRunEvents        = 300
-	maxRunHistory       = 100
-	maxConversationSize = 512 << 10 // 512 KiB per run conversation cap
+	defaultTickInterval   = 10 * time.Second
+	defaultIdleTimeout    = 20 * time.Minute
+	defaultHardTimeout    = 60 * time.Minute
+	defaultLeaseTTL       = 25 * time.Minute
+	defaultBlobGCInterval = 1 * time.Hour
+	shutdownTimeout       = 10 * time.Second
+	maxRunEvents          = 300
+	maxRunHistory         = 100
+	maxConversationSize   = 512 << 10 // 512 KiB per run conversation cap
 )
 
 // WorkspaceOps defines local git worktree and merge operations used by deterministic
@@ -53,15 +54,17 @@ type WorkspaceOps interface {
 
 // Config configures an embedded Tabby Orchestrator.
 type Config struct {
-	Repo           store.Repository
-	Backend        backend.Backend
-	Workspace      WorkspaceOps
-	LeaderLockPath string
-	TickInterval   time.Duration
-	IdleTimeout    time.Duration
-	HardTimeout    time.Duration
-	LeaseTTL       time.Duration
-	OnChange       func()
+	Repo              store.Repository
+	Backend           backend.Backend
+	Workspace         WorkspaceOps
+	LeaderLockPath    string
+	TickInterval      time.Duration
+	IdleTimeout       time.Duration
+	HardTimeout       time.Duration
+	LeaseTTL          time.Duration
+	BlobGCInterval    time.Duration
+	BlobGCGraceWindow time.Duration
+	OnChange          func()
 }
 
 type activeRun struct {
@@ -115,6 +118,12 @@ func New(cfg Config) (*Orchestrator, error) {
 	}
 	if cfg.LeaseTTL <= 0 {
 		cfg.LeaseTTL = defaultLeaseTTL
+	}
+	if cfg.BlobGCInterval <= 0 {
+		cfg.BlobGCInterval = defaultBlobGCInterval
+	}
+	if cfg.BlobGCGraceWindow <= 0 {
+		cfg.BlobGCGraceWindow = store.DefaultBlobGCGraceWindow
 	}
 	return &Orchestrator{
 		cfg: cfg, notifyCh: make(chan struct{}, 1),
@@ -180,6 +189,7 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 	}
 
 	o.reconcileStartup(ctx)
+	lastBlobSweep := time.Now()
 	o.tick(ctx)
 
 	ticker := time.NewTicker(o.cfg.TickInterval)
@@ -193,8 +203,18 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 			o.tick(ctx)
 		case <-ticker.C:
 			o.tick(ctx)
+			if time.Since(lastBlobSweep) >= o.cfg.BlobGCInterval && !o.hasActiveRuns() {
+				_, _ = o.cfg.Repo.SweepOrphanBlobs(ctx, o.cfg.BlobGCGraceWindow)
+				lastBlobSweep = time.Now()
+			}
 		}
 	}
+}
+
+func (o *Orchestrator) hasActiveRuns() bool {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return len(o.active) > 0
 }
 
 func (o *Orchestrator) shutdown() {
@@ -410,6 +430,7 @@ func (o *Orchestrator) reconcileStartup(ctx context.Context) {
 			return activeWorktrees[cardID]
 		})
 	}
+	_, _ = o.cfg.Repo.SweepOrphanBlobs(ctx, o.cfg.BlobGCGraceWindow)
 }
 
 func (o *Orchestrator) tick(ctx context.Context) {

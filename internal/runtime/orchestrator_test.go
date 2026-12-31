@@ -1523,3 +1523,67 @@ func TestOrchestratorSkipsPairedCards(t *testing.T) {
 		t.Fatalf("expected only autoCard [%s] to run, got %v", autoCard.ID, ran)
 	}
 }
+
+func TestOrchestratorStartupSweepsOrphanBlobs(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	dir := t.TempDir()
+	st, err := localstore.New(dir, filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keptRef, err := st.PutBlob(ctx, "kept.txt", strings.NewReader("kept attachment"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateCard(ctx, domain.CreateCard{Title: "Card with media", Media: []domain.MediaRef{keptRef}}); err != nil {
+		t.Fatal(err)
+	}
+
+	agedOrphan, err := st.PutBlob(ctx, "old-orphan.txt", strings.NewReader("old orphan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTS := time.Now().UTC().Add(-2 * time.Hour)
+	for _, p := range []string{
+		filepath.Join(dir, "blobs", agedOrphan.BlobID),
+		filepath.Join(dir, "blobs", agedOrphan.BlobID+".json"),
+	} {
+		if err := os.Chtimes(p, oldTS, oldTS); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	freshOrphan, err := st.PutBlob(ctx, "fresh-orphan.txt", strings.NewReader("fresh in-flight upload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fb := newFakeBackend(func(_ context.Context, _ backend.RunSpec, _ func(string, string)) backend.RunResult {
+		return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance}}
+	})
+	orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, TickInterval: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor(t, 4*time.Second, func() bool {
+		_, err := st.StatBlob(ctx, agedOrphan.BlobID)
+		return err != nil
+	}, "startup GC reclaims aged orphan blob")
+
+	if _, err := st.StatBlob(ctx, keptRef.BlobID); err != nil {
+		t.Fatalf("expected referenced blob preserved on startup: %v", err)
+	}
+	if _, err := st.StatBlob(ctx, freshOrphan.BlobID); err != nil {
+		t.Fatalf("expected fresh in-flight blob preserved by grace window on startup: %v", err)
+	}
+}

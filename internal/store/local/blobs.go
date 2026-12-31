@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/danicat/mcp-app-kit/pathguard"
 	"github.com/danicat/tabby/internal/domain"
@@ -264,6 +266,11 @@ func (s *Store) PutBlob(ctx context.Context, fileName string, r io.Reader) (doma
 		}
 		if _, statErr := os.Stat(dataPath); statErr == nil {
 			if _, metaErr := os.Stat(metaPath); metaErr == nil {
+				// Refresh mtime so re-uploading a previously orphaned content-addressed
+				// blob resets its GC grace window before the caller attaches it to a card.
+				now := time.Now().UTC()
+				_ = os.Chtimes(dataPath, now, now)
+				_ = os.Chtimes(metaPath, now, now)
 				return nil
 			}
 		}
@@ -332,4 +339,160 @@ func (s *Store) OpenBlob(ctx context.Context, blobID string) (io.ReadSeekCloser,
 		return nil, "", err
 	}
 	return f, mimeType, nil
+}
+
+// SweepOrphanBlobs performs a ref-counted garbage collection sweep of blobs/
+// under the exclusive store lock. It scans all active and archived cards
+// (both card.Media and events.jsonl media refs) and deletes unreferenced blob
+// files (and their .json metadata sidecars) whose modification time is older
+// than graceWindow.
+func (s *Store) SweepOrphanBlobs(ctx context.Context, graceWindow time.Duration) (domain.BlobGCResult, error) {
+	if graceWindow < 0 {
+		return domain.BlobGCResult{}, fmt.Errorf("%w: graceWindow must be non-negative", store.ErrInvalidInput)
+	}
+	var res domain.BlobGCResult
+	err := s.withLock(ctx, true, func() error {
+		now := time.Now().UTC()
+		cutoff := now.Add(-graceWindow)
+
+		cards, err := s.loadAllCardsLocked(true)
+		if err != nil {
+			return err
+		}
+		refCounts := make(map[string]int)
+		for _, c := range cards {
+			for _, m := range c.Media {
+				if id := strings.TrimSpace(m.BlobID); id != "" {
+					refCounts[id]++
+				}
+			}
+			for _, ev := range c.Events {
+				for _, m := range ev.Media {
+					if id := strings.TrimSpace(m.BlobID); id != "" {
+						refCounts[id]++
+					}
+				}
+			}
+		}
+
+		blobRoot := filepath.Join(s.dataDir, "blobs")
+		entries, err := os.ReadDir(blobRoot)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+
+		type blobEntry struct {
+			hasData bool
+			hasMeta bool
+		}
+		byID := make(map[string]*blobEntry)
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() || strings.HasPrefix(name, ".") {
+				continue
+			}
+			if strings.HasSuffix(name, ".json") {
+				id := strings.TrimSuffix(name, ".json")
+				if !domain.IsSafePathSegment(id) || strings.HasSuffix(id, ".json") {
+					continue
+				}
+				be := byID[id]
+				if be == nil {
+					be = &blobEntry{}
+					byID[id] = be
+				}
+				be.hasMeta = true
+				continue
+			}
+			if !domain.IsSafePathSegment(name) {
+				continue
+			}
+			be := byID[name]
+			if be == nil {
+				be = &blobEntry{}
+				byID[name] = be
+			}
+			be.hasData = true
+		}
+
+		ids := make([]string, 0, len(byID))
+		for id := range byID {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+
+		for _, id := range ids {
+			be := byID[id]
+			res.ScannedBlobs++
+			if refCounts[id] > 0 {
+				res.ReferencedBlobs++
+				continue
+			}
+
+			dataPath, metaPath, err := s.safeBlobPaths(id)
+			if err != nil {
+				continue
+			}
+
+			var (
+				newestMod time.Time
+				totalSize int64
+			)
+			if be.hasData {
+				info, err := os.Stat(dataPath)
+				if err != nil {
+					if !os.IsNotExist(err) {
+						return err
+					}
+					be.hasData = false
+				} else {
+					totalSize += info.Size()
+					if info.ModTime().After(newestMod) {
+						newestMod = info.ModTime()
+					}
+				}
+			}
+			if be.hasMeta {
+				info, err := os.Stat(metaPath)
+				if err != nil {
+					if !os.IsNotExist(err) {
+						return err
+					}
+					be.hasMeta = false
+				} else {
+					totalSize += info.Size()
+					if info.ModTime().After(newestMod) {
+						newestMod = info.ModTime()
+					}
+				}
+			}
+			if !be.hasData && !be.hasMeta {
+				continue
+			}
+
+			if graceWindow > 0 && newestMod.After(cutoff) {
+				res.GraceSkipped++
+				continue
+			}
+
+			if be.hasData {
+				if err := os.Remove(dataPath); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+			if be.hasMeta {
+				if err := os.Remove(metaPath); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+			res.DeletedBlobs++
+			res.ReclaimedBytes += totalSize
+			res.DeletedIDs = append(res.DeletedIDs, id)
+		}
+		return nil
+	})
+	return res, err
 }

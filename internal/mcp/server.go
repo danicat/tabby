@@ -237,7 +237,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_config",
-		Description: "Read or configure Tabby settings, columns, workflows, tags, reusable prompts, and backend health. Actions: get, update (theme, show_prompts, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
+		Description: "Read or configure Tabby settings, columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, gc_blobs, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
 		Meta:        modelAppMeta,
 	}, s.handleConfig)
 
