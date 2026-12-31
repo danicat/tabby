@@ -29,7 +29,6 @@ import {
 } from '../../icons';
 import {
   canonicalAttachmentKey,
-  formatRevisionLabel,
   type AttachmentGroup,
 } from '../../attachments';
 import { renderMarkdown } from '../../markdown';
@@ -531,10 +530,18 @@ export function AttachmentPreviewModal({
   const revisionOptions = useMemo(() => {
     if (!group || group.revisions.length <= 1) return [];
     const total = group.revisions.length;
-    return group.revisions.map((r, idx) => ({
-      value: r.blob_id,
-      label: formatRevisionLabel(r, idx, total, group.fileName, formatBytes),
-    }));
+    const canonicalLower = group.fileName.trim().toLowerCase();
+    return group.revisions.map((r, idx) => {
+      const size = formatBytes(r.size_bytes);
+      const rawName = (r.file_name || '').trim();
+      const suffix =
+        rawName && rawName.toLowerCase() !== canonicalLower ? ` · ${rawName}` : '';
+      const label =
+        idx === 0
+          ? `Latest (${size})${suffix}`
+          : `Rev ${total - idx} (${size})${suffix}`;
+      return { value: r.blob_id, label };
+    });
   }, [group]);
 
   const isInteractiveHtml =

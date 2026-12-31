@@ -29,7 +29,6 @@ import {
   IconTrash,
 } from '../../icons';
 import {
-  getOlderRevisions,
   groupCardAttachments,
   type AttachmentGroup,
 } from '../../attachments';
@@ -327,42 +326,49 @@ export function AttachmentsSection({
   };
 
   const renderOlderRevisions = (group: AttachmentGroup) => {
-    if (!expandedHistory.has(group.key) || group.revisions.length <= 1) return null;
-    const older = getOlderRevisions(group);
+    const total = group.revisions.length;
+    if (!expandedHistory.has(group.key) || total <= 1) return null;
+    const canonicalLower = group.fileName.trim().toLowerCase();
     return (
       <div
         class="tabby-media-rev-list"
         role="region"
         aria-label={`Older versions of ${group.fileName}`}
       >
-        {older.map((item) => (
-          <div key={item.ref.blob_id} class="tabby-media-rev-row">
-            <button
-              type="button"
-              class="tabby-media-rev-item"
-              onClick={() => {
-                pauseAllMedia();
-                onPreviewChange({ group, blobId: item.ref.blob_id });
-              }}
-            >
-              <span class="tabby-media-rev-badge">Rev {item.versionNumber}</span>
-              <span class="tabby-media-rev-meta">
-                {item.legacyName ? `${item.legacyName} · ` : ''}
-                {formatBytes(item.ref.size_bytes)}
-              </span>
-            </button>
-            <button
-              type="button"
-              class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
-              aria-label={`Save Rev ${item.versionNumber} of ${group.fileName}`}
-              data-kit-tooltip="Save older version"
-              disabled={downloadingIds.has(item.ref.blob_id)}
-              onClick={() => handleOpenSaveDialog(item.ref)}
-            >
-              <IconDownload size={12} />
-            </button>
-          </div>
-        ))}
+        {group.revisions.slice(1).map((ref, idx) => {
+          const versionNumber = total - (idx + 1);
+          const rawName = (ref.file_name || '').trim();
+          const legacyName =
+            rawName && rawName.toLowerCase() !== canonicalLower ? rawName : undefined;
+          return (
+            <div key={ref.blob_id} class="tabby-media-rev-row">
+              <button
+                type="button"
+                class="tabby-media-rev-item"
+                onClick={() => {
+                  pauseAllMedia();
+                  onPreviewChange({ group, blobId: ref.blob_id });
+                }}
+              >
+                <span class="tabby-media-rev-badge">Rev {versionNumber}</span>
+                <span class="tabby-media-rev-meta">
+                  {legacyName ? `${legacyName} · ` : ''}
+                  {formatBytes(ref.size_bytes)}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
+                aria-label={`Save Rev ${versionNumber} of ${group.fileName}`}
+                data-kit-tooltip="Save older version"
+                disabled={downloadingIds.has(ref.blob_id)}
+                onClick={() => handleOpenSaveDialog(ref)}
+              >
+                <IconDownload size={12} />
+              </button>
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -390,20 +396,20 @@ export function AttachmentsSection({
                       <button
                         type="button"
                         class="tabby-media-file-row-trigger"
-                        data-kit-tooltip={`Preview ${ref.file_name}`}
+                        data-kit-tooltip={`Preview ${displayName}`}
                         onClick={() => onPreviewChange({ group, blobId: ref.blob_id })}
                       >
                         <IconFile size={14} />
-                        <span class="tabby-media-file-row-name">{ref.file_name}</span>
-                        {revCount > 1 && (
-                          <span class="tabby-media-rev-pill">{revCount}v</span>
+                        <span class="tabby-media-file-row-name">{displayName}</span>
+                        {group.revisions.length > 1 && (
+                          <span class="tabby-media-rev-pill">{group.revisions.length}v</span>
                         )}
                         <span class="tabby-media-size">{formatBytes(ref.size_bytes)}</span>
                       </button>
                       <button
                         type="button"
                         class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
-                        aria-label={`Save ${ref.file_name}`}
+                        aria-label={`Save ${displayName}`}
                         data-kit-tooltip="Save as..."
                         disabled={isDownloading}
                         onClick={() => handleOpenSaveDialog(ref)}
@@ -414,7 +420,7 @@ export function AttachmentsSection({
                         <button
                           type="button"
                           class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn tabby-media-delete-btn"
-                          aria-label={`Delete ${ref.file_name}`}
+                          aria-label={`Delete ${displayName}`}
                           data-kit-tooltip="Delete attachment"
                           onClick={() => onDeleteAttachment(group)}
                         >

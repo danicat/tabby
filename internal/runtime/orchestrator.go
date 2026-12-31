@@ -1000,12 +1000,12 @@ func (o *Orchestrator) ingestRunAttachments(ctx context.Context, workDir string,
 
 	existing := existingCardMedia(card)
 	existingBlobIDs := make(map[string]bool, len(existing))
-	existingByName := make(map[string][]domain.MediaRef, len(existing))
+	existingByKey := make(map[string][]domain.MediaRef, len(existing))
 	for _, r := range existing {
 		existingBlobIDs[r.BlobID] = true
-		key := strings.ToLower(strings.TrimSpace(r.FileName))
+		key := domain.CanonicalAttachmentKey(r.FileName)
 		if key != "" {
-			existingByName[key] = append(existingByName[key], r)
+			existingByKey[key] = append(existingByKey[key], r)
 		}
 	}
 
@@ -1060,10 +1060,10 @@ func (o *Orchestrator) ingestRunAttachments(ctx context.Context, workDir string,
 			warnings = append(warnings, fmt.Sprintf("Skipped attachment %q: %v.", p, err))
 			continue
 		}
-		fileName := filepath.Base(realPath)
-		nameKey := strings.ToLower(fileName)
+		fileName, _ := domain.ResolveCanonicalAttachmentName(filepath.Base(realPath), existing)
+		nameKey := domain.CanonicalAttachmentKey(fileName)
 		alreadyAttached := false
-		for _, prev := range existingByName[nameKey] {
+		for _, prev := range existingByKey[nameKey] {
 			if prev.SizeBytes == info.Size() && o.blobMatchesSHA256(ctx, prev.BlobID, sum) {
 				alreadyAttached = true
 				break
@@ -1089,6 +1089,10 @@ func (o *Orchestrator) ingestRunAttachments(ctx context.Context, workDir string,
 		}
 		seenBlobs[ref.BlobID] = true
 		existingBlobIDs[ref.BlobID] = true
+		existing = append([]domain.MediaRef{ref}, existing...)
+		if nameKey != "" {
+			existingByKey[nameKey] = append(existingByKey[nameKey], ref)
+		}
 		refs = append(refs, ref)
 	}
 	return refs, warnings

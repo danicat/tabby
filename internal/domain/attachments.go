@@ -9,10 +9,6 @@ import (
 	"strings"
 )
 
-// CanonicalShowcaseFileName is the standard filename for card showcase videos.
-// Re-recordings reuse this exact filename so Tabby stacks revisions into one lineage tile.
-const CanonicalShowcaseFileName = "showcase.mp4"
-
 const revisionTokenPattern = `(?:v\d+|rev\d+|qa|final|verified|fixed|updated|latest|rerun|retest|review|approval)`
 
 var (
@@ -23,7 +19,10 @@ var (
 
 // NormalizeAttachmentFileName strips ad-hoc version and stage suffixes
 // (such as _v2, _qa, _final, _verified, _fixed) and showcase stage infixes
-// (such as _qa_showcase) while preserving the base filename and extension.
+// (such as _qa_showcase) from showcase filenames (stems containing "showcase")
+// while preserving the base filename and extension. Non-showcase filenames are
+// returned unchanged so deliverables like design_review.md, bug_fixed.png, or
+// api_v2.json are never silently renamed or collapsed.
 func NormalizeAttachmentFileName(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -31,7 +30,7 @@ func NormalizeAttachmentFileName(raw string) string {
 	}
 	ext := filepath.Ext(trimmed)
 	stem := strings.TrimSuffix(trimmed, ext)
-	if stem == "" {
+	if stem == "" || !strings.Contains(strings.ToLower(stem), "showcase") {
 		return trimmed
 	}
 
@@ -65,49 +64,38 @@ func CanonicalAttachmentKey(raw string) string {
 }
 
 // ResolveCanonicalAttachmentName resolves an incoming attachment filename against
-// existing card attachments so updates reuse the canonical filename and stack
-// cleanly into versioned lineage instead of spawning suffixed duplicates.
+// existing card attachments so showcase updates reuse the canonical filename and
+// stack cleanly into versioned lineage instead of spawning suffixed duplicates.
+// Canonical matches are checked before exact matches so legacy cards with
+// suffixed showcases (such as showcase_qa.mp4) normalize back to showcase.mp4.
 // When normalization occurs, it returns a concise plain-English note.
 func ResolveCanonicalAttachmentName(fileName string, existing []MediaRef) (resolved string, note string) {
 	trimmed := strings.TrimSpace(fileName)
 	if trimmed == "" {
 		return "", ""
 	}
-	key := CanonicalAttachmentKey(trimmed)
+	normalized := NormalizeAttachmentFileName(trimmed)
+	key := strings.ToLower(normalized)
 
-	// Prefer an existing exact case-insensitive match, then an existing canonical match,
-	// then any existing attachment sharing the same canonical lineage key.
-	var exactMatch, canonicalMatch, lineageMatch string
+	var canonicalMatch string
 	for _, prev := range existing {
 		prevName := strings.TrimSpace(prev.FileName)
 		if prevName == "" {
 			continue
 		}
-		if exactMatch == "" && strings.EqualFold(prevName, trimmed) {
-			exactMatch = prevName
+		if strings.ToLower(prevName) == key {
+			canonicalMatch = prevName
 			break
 		}
-		if CanonicalAttachmentKey(prevName) == key {
-			if canonicalMatch == "" && strings.ToLower(prevName) == key {
-				canonicalMatch = prevName
-			}
-			if lineageMatch == "" {
-				lineageMatch = prevName
-			}
-		}
 	}
 
-	if exactMatch != "" {
-		return exactMatch, ""
-	}
 	if canonicalMatch != "" {
+		if strings.EqualFold(trimmed, canonicalMatch) {
+			return canonicalMatch, ""
+		}
 		return canonicalMatch, fmt.Sprintf("Normalized %q to existing canonical filename %q to preserve version lineage.", trimmed, canonicalMatch)
 	}
-	if lineageMatch != "" {
-		return lineageMatch, fmt.Sprintf("Normalized %q to existing attachment %q to preserve version lineage.", trimmed, lineageMatch)
-	}
 
-	normalized := NormalizeAttachmentFileName(trimmed)
 	if !strings.EqualFold(normalized, trimmed) {
 		return normalized, fmt.Sprintf("Normalized %q to canonical filename %q to preserve version lineage (reuse exact filenames without _v2, _qa, _final, or _verified suffixes).", trimmed, normalized)
 	}

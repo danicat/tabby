@@ -16,20 +16,12 @@
 
 import type { Card, MediaRef } from './types';
 
-export const CANONICAL_SHOWCASE_FILENAME = 'showcase.mp4';
-
 export interface AttachmentGroup {
   key: string;
   fileName: string;
   latest: MediaRef;
   revisions: MediaRef[];
   allBlobIds: string[];
-}
-
-export interface OlderRevisionItem {
-  ref: MediaRef;
-  versionNumber: number;
-  legacyName?: string;
 }
 
 const REVISION_TOKEN =
@@ -45,7 +37,8 @@ const SHOWCASE_LEADING_RE = new RegExp(`^${REVISION_TOKEN}[_\\-\\s]+(showcase)$`
 /**
  * Strips ad-hoc revision and stage suffixes (such as _v2, _qa, _final,
  * _verified, _fixed) and showcase stage infixes (such as _qa_showcase)
- * while preserving the base filename and extension.
+ * from showcase filenames (stems containing "showcase") while preserving
+ * the base filename and extension. Non-showcase filenames are returned unchanged.
  */
 export function normalizeAttachmentFileName(raw: string): string {
   const trimmed = raw.trim();
@@ -54,7 +47,7 @@ export function normalizeAttachmentFileName(raw: string): string {
   const hasExt = dotIdx > 0;
   const ext = hasExt ? trimmed.slice(dotIdx) : '';
   let stem = hasExt ? trimmed.slice(0, dotIdx) : trimmed;
-  if (!stem) return trimmed;
+  if (!stem || !/showcase/i.test(stem)) return trimmed;
 
   for (;;) {
     const next = stem.replace(TRAILING_REVISION_RE, '');
@@ -133,56 +126,7 @@ export function groupCardAttachments(card: Card | null): AttachmentGroup[] {
     } else {
       existing.allBlobIds.push(ref.blob_id);
       existing.revisions.push(ref);
-      // Prefer an exact canonical filename if an older revision used it directly.
-      if (
-        ref.file_name &&
-        ref.file_name.trim().toLowerCase() === key &&
-        existing.fileName.trim().toLowerCase() !== key
-      ) {
-        existing.fileName = ref.file_name.trim();
-      }
     }
   }
   return groups;
-}
-
-/**
- * Returns older revisions (excluding Latest at index 0) with 1-based version numbers.
- */
-export function getOlderRevisions(group: AttachmentGroup): OlderRevisionItem[] {
-  const total = group.revisions.length;
-  if (total <= 1) return [];
-  const canonicalLower = group.fileName.trim().toLowerCase();
-  return group.revisions.slice(1).map((ref, idx) => {
-    const rawName = (ref.file_name || '').trim();
-    const legacyName =
-      rawName && rawName.toLowerCase() !== canonicalLower ? rawName : undefined;
-    return {
-      ref,
-      versionNumber: total - (idx + 1),
-      legacyName,
-    };
-  });
-}
-
-/**
- * Formats a revision label for dropdown pickers (Latest first, then Rev N).
- */
-export function formatRevisionLabel(
-  ref: MediaRef,
-  index: number,
-  total: number,
-  canonicalName: string,
-  formatSize: (bytes: number) => string,
-): string {
-  const size = formatSize(ref.size_bytes);
-  const rawName = (ref.file_name || '').trim();
-  const suffix =
-    rawName && rawName.toLowerCase() !== canonicalName.trim().toLowerCase()
-      ? ` · ${rawName}`
-      : '';
-  if (index === 0) {
-    return `Latest (${size})${suffix}`;
-  }
-  return `Rev ${total - index} (${size})${suffix}`;
 }

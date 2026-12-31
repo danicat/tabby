@@ -1904,8 +1904,8 @@ func TestColdAgentSchemasPopulated(t *testing.T) {
 			if _, ok := schema.Properties["media_path"]; !ok {
 				t.Errorf("tabby_note schema missing media_path property")
 			}
-			if !strings.Contains(tool.Description, domain.CanonicalShowcaseFileName) {
-				t.Errorf("tabby_note description missing canonical showcase filename %q: %s", domain.CanonicalShowcaseFileName, tool.Description)
+			if !strings.Contains(tool.Description, "showcase.mp4") {
+				t.Errorf("tabby_note description missing canonical showcase filename showcase.mp4: %s", tool.Description)
 			}
 		}
 		if name == "tabby_config" {

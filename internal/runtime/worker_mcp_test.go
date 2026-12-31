@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/danicat/tabby/internal/backend"
+	localbe "github.com/danicat/tabby/internal/backend/local"
 	"github.com/danicat/tabby/internal/domain"
 	"github.com/danicat/tabby/internal/runtime"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -366,8 +367,12 @@ func TestWorkerMCPCreateBacklogCard(t *testing.T) {
 		return backend.RunResult{}
 	})
 
+	wtMgr, err := localbe.NewWorktreeManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	orch, err := runtime.New(runtime.Config{
-		Repo: st, Backend: fb,
+		Repo: st, Backend: fb, Workspace: wtMgr,
 		LeaderLockPath: filepath.Join(t.TempDir(), "leader.lock"),
 		TickInterval:   20 * time.Millisecond,
 	})
@@ -479,8 +484,12 @@ func TestWorkerMCPTaskCreateBacklogConcurrentCap(t *testing.T) {
 		return backend.RunResult{}
 	})
 
+	wtMgr, err := localbe.NewWorktreeManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	orch, err := runtime.New(runtime.Config{
-		Repo: st, Backend: fb,
+		Repo: st, Backend: fb, Workspace: wtMgr,
 		LeaderLockPath: filepath.Join(t.TempDir(), "leader.lock"),
 		TickInterval:   20 * time.Millisecond,
 	})
@@ -520,13 +529,30 @@ func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "T-0411_art_bible_qa_showcase.mp4"), []byte("qa-legacy-bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(ws, "design_review.md"), []byte("# Design Review\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "showcase_final.mp4"), []byte("auto-attached-showcase-v3"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "bug_fixed.png"), []byte("png-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
-	// Pre-populate card with an Execute showcase and a legacy showcase so QA uploads test both paths.
+	// Pre-populate card with an Execute showcase, a legacy showcase, and a non-showcase base file.
 	execShowcase, err := st.PutBlob(ctx, "showcase.mp4", bytes.NewReader([]byte("exec-showcase-bytes-v1")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	legacyShowcase, err := st.PutBlob(ctx, "T-0411_art_bible_showcase.mp4", bytes.NewReader([]byte("exec-legacy-bytes")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyOnlyShowcase, err := st.PutBlob(ctx, "legacy_qa_showcase.txt", bytes.NewReader([]byte("legacy-showcase-notes")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseDesign, err := st.PutBlob(ctx, "design.md", bytes.NewReader([]byte("# Design\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +562,7 @@ func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
 		Description: "Ensure re-recorded showcases reuse canonical filenames.",
 		Column:      "in_progress",
 		Environment: &domain.Environment{Path: ws, Mode: domain.EnvModeFolder},
-		Media:       []domain.MediaRef{execShowcase, legacyShowcase},
+		Media:       []domain.MediaRef{execShowcase, legacyShowcase, legacyOnlyShowcase, baseDesign},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -568,8 +594,8 @@ func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
 				break
 			}
 		}
-		if attTool == nil || !strings.Contains(attTool.Description, domain.CanonicalShowcaseFileName) {
-			t.Errorf("task_attachment description missing %q: %+v", domain.CanonicalShowcaseFileName, attTool)
+		if attTool == nil || !strings.Contains(attTool.Description, "showcase.mp4") {
+			t.Errorf("task_attachment description missing showcase.mp4: %+v", attTool)
 		}
 
 		// Attaching showcase_v2.mp4 must normalize to existing showcase.mp4.
@@ -583,6 +609,22 @@ func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
 			t.Errorf("expected normalization to showcase.mp4, got: %s", txt)
 		}
 
+		// Reading by canonical name falls back to legacy suffixed showcase, and reading by suffixed name falls back to canonical.
+		readLegacy, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "read", "file_name": "legacy_showcase.txt"},
+		})
+		if err != nil || readLegacy.IsError || !strings.Contains(readLegacy.Content[0].(*sdkmcp.TextContent).Text, "legacy-showcase-notes") {
+			t.Errorf("canonical fallback read legacy_showcase.txt failed: res=%+v err=%v", readLegacy, err)
+		}
+		readSuffixed, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "read", "file_name": "showcase_qa.mp4"},
+		})
+		if err != nil || readSuffixed.IsError || !strings.Contains(readSuffixed.Content[0].(*sdkmcp.TextContent).Text, "showcase.mp4") {
+			t.Errorf("canonical fallback read showcase_qa.mp4 failed: res=%+v err=%v", readSuffixed, err)
+		}
+
 		// Attaching T-0411_art_bible_qa_showcase.mp4 must normalize to existing T-0411_art_bible_showcase.mp4.
 		res2, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
 			Name:      "task_attachment",
@@ -594,15 +636,33 @@ func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
 			t.Errorf("expected normalization to T-0411_art_bible_showcase.mp4, got: %s", txt)
 		}
 
-		_, _ = sess.CallTool(runCtx, &sdkmcp.CallToolParams{
-			Name:      "task_finish",
-			Arguments: map[string]any{"outcome": "advance", "summary": "QA showcases stacked cleanly."},
+		// Non-showcase deliverable design_review.md must NOT be renamed to design.md.
+		res3, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "attach", "path": "design_review.md"},
 		})
-		return backend.RunResult{}
+		if err != nil || res3.IsError {
+			t.Errorf("attach design_review.md failed: res=%+v err=%v", res3, err)
+		} else if txt := res3.Content[0].(*sdkmcp.TextContent).Text; !strings.Contains(txt, "Attached design_review.md") || strings.Contains(txt, "Normalized") {
+			t.Errorf("design_review.md must not be normalized, got: %s", txt)
+		}
+
+		// Return verdict with auto-attached artifacts so orchestrator ingestRunAttachments is also verified.
+		return backend.RunResult{
+			Verdict: backend.StageVerdict{
+				Outcome:     backend.VerdictAdvance,
+				Summary:     "QA showcases stacked cleanly.",
+				Attachments: []string{"showcase_final.mp4", "bug_fixed.png"},
+			},
+		}
 	})
 
+	wtMgr, err := localbe.NewWorktreeManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	orch, err := runtime.New(runtime.Config{
-		Repo: st, Backend: fb,
+		Repo: st, Backend: fb, Workspace: wtMgr,
 		LeaderLockPath: filepath.Join(t.TempDir(), "leader.lock"),
 		TickInterval:   20 * time.Millisecond,
 	})
@@ -631,7 +691,7 @@ func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
 			attachedNames = append(attachedNames, m.FileName)
 		}
 	}
-	wantNames := []string{"showcase.mp4", "T-0411_art_bible_showcase.mp4"}
+	wantNames := []string{"showcase.mp4", "T-0411_art_bible_showcase.mp4", "design_review.md", "showcase.mp4", "bug_fixed.png"}
 	if len(attachedNames) != len(wantNames) {
 		t.Fatalf("attached event media names=%v, want %v", attachedNames, wantNames)
 	}

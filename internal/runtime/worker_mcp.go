@@ -395,6 +395,15 @@ func (s *workerSession) handleReadAttachment(ctx context.Context, in taskAttachm
 			break
 		}
 	}
+	if target == nil && wantBlob == "" {
+		wantKey := domain.CanonicalAttachmentKey(in.FileName)
+		for i := range atts {
+			if domain.CanonicalAttachmentKey(atts[i].FileName) == wantKey {
+				target = &atts[i]
+				break
+			}
+		}
+	}
 	if target == nil {
 		return workerErrResult("Attachment not found on task %s.", s.cardID), nil, nil
 	}
