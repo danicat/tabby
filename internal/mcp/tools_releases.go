@@ -194,7 +194,7 @@ func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWo
 	defer cancel()
 
 	// Skip empty/unborn repos or non-git directories gracefully.
-	if _, err := runGit(ctx, ws.Path, "rev-parse", "--verify", "HEAD"); err != nil {
+	if _, err := runGit(ctx, ws.Path, "rev-parse", "--verify", "--end-of-options", "HEAD"); err != nil {
 		return ReleaseRepo{}, false
 	}
 
@@ -216,7 +216,7 @@ func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWo
 		if err != nil {
 			return ReleaseRepo{}, false
 		}
-		cntOut, err := runGit(ctx, ws.Path, "rev-list", "--count", "HEAD")
+		cntOut, err := runGit(ctx, ws.Path, "rev-list", "--count", "--end-of-options", "HEAD")
 		if err != nil {
 			return ReleaseRepo{}, false
 		}
@@ -227,7 +227,7 @@ func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWo
 		repo.Untagged = true
 		repo.DirtyCount = countNonEmptyLines(statusOut)
 		repo.AheadCount = aheadCount
-		if logOut, err := runGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseHighlights), "HEAD"); err == nil {
+		if logOut, err := runGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseHighlights), "--end-of-options", "HEAD"); err == nil {
 			repo.Highlights = parseCommitHighlights(logOut, maxReleaseHighlights)
 		} else if ctx.Err() != nil {
 			return ReleaseRepo{}, false
@@ -238,6 +238,9 @@ func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWo
 	}
 
 	repo.LatestTag = strings.TrimSpace(tagOut)
+	if strings.HasPrefix(repo.LatestTag, "-") {
+		return ReleaseRepo{}, false
+	}
 
 	// Working-tree cleanliness count: fail closed on error/timeout so dirty repos are never reported clean.
 	statusOut, err := runGit(ctx, ws.Path, "status", "--porcelain")
@@ -248,7 +251,7 @@ func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWo
 
 	// Unreleased commit count: fail closed on error/timeout so pending repos are never misclassified as released.
 	revRange := repo.LatestTag + "..HEAD"
-	cntOut, err := runGit(ctx, ws.Path, "rev-list", "--count", revRange)
+	cntOut, err := runGit(ctx, ws.Path, "rev-list", "--count", "--end-of-options", revRange)
 	if err != nil {
 		return ReleaseRepo{}, false
 	}
@@ -258,14 +261,8 @@ func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWo
 	}
 	repo.AheadCount = aheadCount
 
-	if dateOut, err := runGit(ctx, ws.Path, "log", "-1", "--format=%cs", repo.LatestTag); err == nil {
-		repo.ReleasedAt = strings.TrimSpace(dateOut)
-	} else if ctx.Err() != nil {
-		return ReleaseRepo{}, false
-	}
-
 	if repo.AheadCount > 0 {
-		if logOut, err := runGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseBumpCommits), revRange); err == nil {
+		if logOut, err := runGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseBumpCommits), "--end-of-options", revRange); err == nil {
 			subjects := splitNonEmptyLines(logOut)
 			repo.Highlights = truncateHighlights(subjects, maxReleaseHighlights)
 			repo.SuggestedBump = suggestSemverBump(subjects)
@@ -275,6 +272,13 @@ func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWo
 			repo.SuggestedBump = "patch"
 		}
 		repo.SuggestedVersion = nextSemverTag(repo.LatestTag, repo.SuggestedBump)
+		return repo, true
+	}
+
+	if dateOut, err := runGit(ctx, ws.Path, "log", "-1", "--format=%cs", "--end-of-options", repo.LatestTag); err == nil {
+		repo.ReleasedAt = strings.TrimSpace(dateOut)
+	} else if ctx.Err() != nil {
+		return ReleaseRepo{}, false
 	}
 
 	return repo, true
@@ -294,10 +298,11 @@ func runReadOnlyGit(ctx context.Context, dir string, args ...string) (string, er
 }
 
 func canonicalReleasePath(raw string) string {
-	cleaned := filepath.Clean(strings.TrimSpace(raw))
-	if cleaned == "" {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
 		return ""
 	}
+	cleaned := filepath.Clean(trimmed)
 	if expanded, err := domain.ExpandAbsPath(cleaned); err == nil {
 		cleaned = expanded
 	}
