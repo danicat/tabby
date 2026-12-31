@@ -105,7 +105,7 @@ func (s *Server) handleReleases(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	}
 
 	// Inspect Git repositories concurrently with bounded parallelism and timeouts.
-	results := inspectReleaseWorkspaces(ctx, targets)
+	results := inspectReleaseWorkspaces(ctx, targets, in.IncludeUntagged)
 
 	pending := make([]ReleaseRepo, 0)
 	released := make([]ReleaseRepo, 0)
@@ -158,7 +158,9 @@ type gitInspectResult struct {
 	repo ReleaseRepo
 }
 
-func inspectReleaseWorkspaces(ctx context.Context, workspaces []domain.DiscoveredWorkspace) []gitInspectResult {
+type gitRunnerFunc func(ctx context.Context, dir string, args ...string) (string, error)
+
+func inspectReleaseWorkspaces(ctx context.Context, workspaces []domain.DiscoveredWorkspace, includeUntagged bool) []gitInspectResult {
 	results := make([]gitInspectResult, len(workspaces))
 	if len(workspaces) == 0 {
 		return results
@@ -175,7 +177,7 @@ func inspectReleaseWorkspaces(ctx context.Context, workspaces []domain.Discovere
 			case <-ctx.Done():
 				return
 			}
-			repo, ok := inspectGitReleaseRepo(ctx, w)
+			repo, ok := inspectGitReleaseRepo(ctx, w, includeUntagged)
 			results[idx] = gitInspectResult{ok: ok, repo: repo}
 		}(i, ws)
 	}
@@ -183,12 +185,16 @@ func inspectReleaseWorkspaces(ctx context.Context, workspaces []domain.Discovere
 	return results
 }
 
-func inspectGitReleaseRepo(parentCtx context.Context, ws domain.DiscoveredWorkspace) (ReleaseRepo, bool) {
+func inspectGitReleaseRepo(parentCtx context.Context, ws domain.DiscoveredWorkspace, includeUntagged bool) (ReleaseRepo, bool) {
+	return inspectGitReleaseRepoWith(parentCtx, ws, includeUntagged, runReadOnlyGit)
+}
+
+func inspectGitReleaseRepoWith(parentCtx context.Context, ws domain.DiscoveredWorkspace, includeUntagged bool, runGit gitRunnerFunc) (ReleaseRepo, bool) {
 	ctx, cancel := context.WithTimeout(parentCtx, releaseGitTimeout)
 	defer cancel()
 
 	// Skip empty/unborn repos or non-git directories gracefully.
-	if _, err := runReadOnlyGit(ctx, ws.Path, "rev-parse", "--verify", "HEAD"); err != nil {
+	if _, err := runGit(ctx, ws.Path, "rev-parse", "--verify", "HEAD"); err != nil {
 		return ReleaseRepo{}, false
 	}
 
@@ -197,22 +203,34 @@ func inspectGitReleaseRepo(parentCtx context.Context, ws domain.DiscoveredWorksp
 		Path: ws.Path,
 	}
 
-	// Working-tree cleanliness count.
-	if statusOut, err := runReadOnlyGit(ctx, ws.Path, "status", "--porcelain"); err == nil {
-		repo.DirtyCount = countNonEmptyLines(statusOut)
+	// Check latest reachable tag before git status so excluded untagged repos exit early.
+	tagOut, tagErr := runGit(ctx, ws.Path, "describe", "--tags", "--abbrev=0")
+	if ctx.Err() != nil {
+		return ReleaseRepo{}, false
 	}
-
-	// Latest reachable tag from HEAD.
-	tagOut, tagErr := runReadOnlyGit(ctx, ws.Path, "describe", "--tags", "--abbrev=0")
 	if tagErr != nil || strings.TrimSpace(tagOut) == "" {
-		repo.Untagged = true
-		if cntOut, err := runReadOnlyGit(ctx, ws.Path, "rev-list", "--count", "HEAD"); err == nil {
-			if n, err := strconv.Atoi(strings.TrimSpace(cntOut)); err == nil {
-				repo.AheadCount = n
-			}
+		if !includeUntagged {
+			return ReleaseRepo{}, false
 		}
-		if logOut, err := runReadOnlyGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseHighlights), "HEAD"); err == nil {
+		statusOut, err := runGit(ctx, ws.Path, "status", "--porcelain")
+		if err != nil {
+			return ReleaseRepo{}, false
+		}
+		cntOut, err := runGit(ctx, ws.Path, "rev-list", "--count", "HEAD")
+		if err != nil {
+			return ReleaseRepo{}, false
+		}
+		aheadCount, err := strconv.Atoi(strings.TrimSpace(cntOut))
+		if err != nil {
+			return ReleaseRepo{}, false
+		}
+		repo.Untagged = true
+		repo.DirtyCount = countNonEmptyLines(statusOut)
+		repo.AheadCount = aheadCount
+		if logOut, err := runGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseHighlights), "HEAD"); err == nil {
 			repo.Highlights = parseCommitHighlights(logOut, maxReleaseHighlights)
+		} else if ctx.Err() != nil {
+			return ReleaseRepo{}, false
 		}
 		repo.SuggestedBump = "minor"
 		repo.SuggestedVersion = "v0.1.0"
@@ -220,21 +238,39 @@ func inspectGitReleaseRepo(parentCtx context.Context, ws domain.DiscoveredWorksp
 	}
 
 	repo.LatestTag = strings.TrimSpace(tagOut)
-	if dateOut, err := runReadOnlyGit(ctx, ws.Path, "log", "-1", "--format=%cs", repo.LatestTag); err == nil {
-		repo.ReleasedAt = strings.TrimSpace(dateOut)
+
+	// Working-tree cleanliness count: fail closed on error/timeout so dirty repos are never reported clean.
+	statusOut, err := runGit(ctx, ws.Path, "status", "--porcelain")
+	if err != nil {
+		return ReleaseRepo{}, false
 	}
+	repo.DirtyCount = countNonEmptyLines(statusOut)
+
+	// Unreleased commit count: fail closed on error/timeout so pending repos are never misclassified as released.
 	revRange := repo.LatestTag + "..HEAD"
-	if cntOut, err := runReadOnlyGit(ctx, ws.Path, "rev-list", "--count", revRange); err == nil {
-		if n, err := strconv.Atoi(strings.TrimSpace(cntOut)); err == nil {
-			repo.AheadCount = n
-		}
+	cntOut, err := runGit(ctx, ws.Path, "rev-list", "--count", revRange)
+	if err != nil {
+		return ReleaseRepo{}, false
+	}
+	aheadCount, err := strconv.Atoi(strings.TrimSpace(cntOut))
+	if err != nil {
+		return ReleaseRepo{}, false
+	}
+	repo.AheadCount = aheadCount
+
+	if dateOut, err := runGit(ctx, ws.Path, "log", "-1", "--format=%cs", repo.LatestTag); err == nil {
+		repo.ReleasedAt = strings.TrimSpace(dateOut)
+	} else if ctx.Err() != nil {
+		return ReleaseRepo{}, false
 	}
 
 	if repo.AheadCount > 0 {
-		if logOut, err := runReadOnlyGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseBumpCommits), revRange); err == nil {
+		if logOut, err := runGit(ctx, ws.Path, "log", "--format=%s", "-n", strconv.Itoa(maxReleaseBumpCommits), revRange); err == nil {
 			subjects := splitNonEmptyLines(logOut)
 			repo.Highlights = truncateHighlights(subjects, maxReleaseHighlights)
 			repo.SuggestedBump = suggestSemverBump(subjects)
+		} else if ctx.Err() != nil {
+			return ReleaseRepo{}, false
 		} else {
 			repo.SuggestedBump = "patch"
 		}
@@ -333,10 +369,7 @@ func extractTargetVersion(title, desc string) string {
 	if m := targetVersionRE.FindString(title); m != "" {
 		return m
 	}
-	if len(desc) > 400 {
-		desc = desc[:400]
-	}
-	return targetVersionRE.FindString(desc)
+	return targetVersionRE.FindString(truncateRunes(desc, 400))
 }
 
 func suggestSemverBump(subjects []string) string {
