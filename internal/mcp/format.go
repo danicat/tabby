@@ -355,6 +355,9 @@ func formatConfigGetText(
 		fmt.Fprintf(&sb, "Storage: %s\n", dashIfEmpty(string(storage.Mode)))
 	}
 	fmt.Fprintf(&sb, "Default model: %s\n", dashIfEmpty(b.DefaultModel))
+	if len(settings.ExcludedReleaseWorkspaces) > 0 {
+		fmt.Fprintf(&sb, "Excluded release workspaces: %s\n", strings.Join(settings.ExcludedReleaseWorkspaces, ", "))
+	}
 	if len(b.WorkspaceRoots) == 0 {
 		sb.WriteString("Workspace roots: (none)\n")
 	} else {

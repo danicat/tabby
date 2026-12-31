@@ -444,6 +444,7 @@ export class TabbyClient {
     theme?: ThemePreference;
     show_prompts?: boolean;
     mini_apps?: MiniAppsSettings;
+    excluded_release_workspaces?: string[];
     enable_gcs_storage?: boolean;
     storage?: StorageConfig;
     approved?: boolean;

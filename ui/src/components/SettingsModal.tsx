@@ -53,6 +53,7 @@ interface SettingsModalProps {
     theme: ThemePreference;
     show_prompts: boolean;
     mini_apps: MiniAppsSettings;
+    excluded_release_workspaces: string[];
     enable_gcs_storage: boolean;
     default_model?: string;
     workspace_roots?: string[];
@@ -107,6 +108,8 @@ export function SettingsModal({
   const [enableGCSStorage, setEnableGCSStorage] = useState(false);
   const [miniAppsEnabled, setMiniAppsEnabled] = useState(true);
   const [miniAppStates, setMiniAppStates] = useState<Record<string, boolean>>({});
+  const [excludedReleaseWS, setExcludedReleaseWS] = useState<string[]>([]);
+  const [newExcludedWS, setNewExcludedWS] = useState('');
   const [defaultModel, setDefaultModel] = useState('');
   const [rootsRaw, setRootsRaw] = useState('');
   const [storageMode, setStorageMode] = useState<StorageMode>('local');
@@ -145,6 +148,8 @@ export function SettingsModal({
         }
       }
       setMiniAppStates(nextApps);
+      setExcludedReleaseWS(settings.excluded_release_workspaces ?? []);
+      setNewExcludedWS('');
       setDefaultModel(board?.default_model ?? '');
       setRootsRaw((board?.workspace_roots ?? []).join('\n'));
       setStorageMode(storage.mode || 'local');
@@ -214,6 +219,7 @@ export function SettingsModal({
               theme,
               show_prompts: showPrompts,
               mini_apps: miniApps,
+              excluded_release_workspaces: excludedReleaseWS,
               enable_gcs_storage: enableGCSStorage,
               default_model: modelChanged ? trimmedModel : undefined,
               workspace_roots: rootsChanged ? workspaceRoots : undefined,
@@ -228,6 +234,7 @@ export function SettingsModal({
               theme,
               show_prompts: showPrompts,
               mini_apps: miniApps,
+              excluded_release_workspaces: excludedReleaseWS,
               enable_gcs_storage: enableGCSStorage,
               default_model: trimmedModel,
               workspace_roots: workspaceRoots,
@@ -549,6 +556,60 @@ export function SettingsModal({
                   </span>
                 </label>
               ))}
+            </div>
+          </div>
+
+          <div class="kit-field tabby-settings-excluded-releases">
+            <span class="kit-label">Hidden release repositories</span>
+            <span class="tabby-muted-text">
+              Repositories hidden from the Releases Portfolio Pending list.
+            </span>
+            {excludedReleaseWS.length === 0 ? (
+              <span class="tabby-muted-text">No hidden repositories.</span>
+            ) : (
+              <ul class="tabby-settings-excluded-list" role="list">
+                {excludedReleaseWS.map((ws) => (
+                  <li key={ws} class="tabby-settings-excluded-item">
+                    <span class="tabby-settings-excluded-name">{ws}</span>
+                    <button
+                      type="button"
+                      class="kit-btn kit-btn-ghost tabby-settings-unhide-btn"
+                      disabled={busy}
+                      onClick={() =>
+                        setExcludedReleaseWS((prev) => prev.filter((item) => item !== ws))
+                      }
+                    >
+                      Unhide
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div class="tabby-settings-excluded-add">
+              <input
+                type="text"
+                class="kit-input"
+                placeholder="Repository name or path to hide"
+                aria-label="Hide repository from Releases"
+                value={newExcludedWS}
+                disabled={busy}
+                onInput={(e) => setNewExcludedWS((e.target as HTMLInputElement).value)}
+              />
+              <button
+                type="button"
+                class="kit-btn"
+                disabled={busy || !newExcludedWS.trim()}
+                onClick={() => {
+                  const trimmed = newExcludedWS.trim();
+                  if (!trimmed) return;
+                  if (!excludedReleaseWS.some((w) => w.toLowerCase() === trimmed.toLowerCase())) {
+                    setExcludedReleaseWS((prev) => [...prev, trimmed]);
+                  }
+                  setNewExcludedWS('');
+                }}
+              >
+                Hide
+              </button>
             </div>
           </div>
         </div>

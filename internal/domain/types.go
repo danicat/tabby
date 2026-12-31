@@ -167,11 +167,12 @@ type MiniAppsSettings struct {
 
 // Settings holds host-local UI preferences stored in ${PLUGIN_DATA}/settings.json.
 type Settings struct {
-	Theme            string            `json:"theme" yaml:"theme"`
-	ShowPrompts      bool              `json:"show_prompts,omitempty" yaml:"show_prompts,omitempty"`
-	EnableGCSStorage bool              `json:"enable_gcs_storage,omitempty" yaml:"enable_gcs_storage,omitempty"`
-	Storage          *StorageConfig    `json:"storage,omitempty" yaml:"storage,omitempty"`
-	MiniApps         *MiniAppsSettings `json:"mini_apps,omitempty" yaml:"mini_apps,omitempty"`
+	Theme                     string            `json:"theme" yaml:"theme"`
+	ShowPrompts               bool              `json:"show_prompts,omitempty" yaml:"show_prompts,omitempty"`
+	EnableGCSStorage          bool              `json:"enable_gcs_storage,omitempty" yaml:"enable_gcs_storage,omitempty"`
+	Storage                   *StorageConfig    `json:"storage,omitempty" yaml:"storage,omitempty"`
+	MiniApps                  *MiniAppsSettings `json:"mini_apps,omitempty" yaml:"mini_apps,omitempty"`
+	ExcludedReleaseWorkspaces []string          `json:"excluded_release_workspaces,omitempty" yaml:"excluded_release_workspaces,omitempty"`
 }
 
 // IsMiniAppsEnabled reports whether the master inline mini-apps toggle is enabled.
@@ -217,6 +218,11 @@ func NormalizeSettings(s Settings) Settings {
 	s.MiniApps = &MiniAppsSettings{
 		Enabled: &master,
 		Apps:    apps,
+	}
+	if len(s.ExcludedReleaseWorkspaces) > 0 {
+		s.ExcludedReleaseWorkspaces = DedupeStrings(s.ExcludedReleaseWorkspaces)
+	} else {
+		s.ExcludedReleaseWorkspaces = nil
 	}
 	return s
 }

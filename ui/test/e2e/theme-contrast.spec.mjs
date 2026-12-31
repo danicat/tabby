@@ -259,4 +259,115 @@ test.describe('Light and Dark theme contrast smoke checks', () => {
       })
       .toBe(true);
   });
+
+  test('InlineReleases Workbench maintains WCAG AA contrast in Light and Dark themes', async ({ page }) => {
+    await page.setViewportSize({ width: 760, height: 860 });
+    const { frame, setHostTheme } = await mountTabbyApp(page, server.baseUrl, {
+      theme: 'light',
+      autoResizeIframe: true,
+      initialPayload: {
+        surface: 'releases',
+        mode: 'workbench',
+        title: 'Release Wave',
+        prompt: 'Verify readiness across projects.',
+        settings: { theme: 'system' },
+        revision: 3,
+        pending: [],
+        in_progress: [],
+        released: [],
+        workbench: [
+          {
+            key: '/ws/tabby',
+            name: 'tabby',
+            path: '/ws/tabby',
+            latest_tag: 'v0.2.0',
+            ahead_count: 8,
+            dirty_count: 0,
+            suggested_bump: 'minor',
+            suggested_version: 'v0.3.0',
+            patch_version: 'v0.2.1',
+            minor_version: 'v0.3.0',
+            major_version: 'v1.0.0',
+            target_version: 'v0.3.0',
+            composing_cards: [
+              {
+                card_id: 'T-0461',
+                title: 'Redesign Release Control Center',
+                column_id: 'done',
+                column_label: 'Done',
+                done: true,
+                selected: true,
+              },
+            ],
+            checklist: {
+              working_tree_clean: true,
+              dirty_count: 0,
+              total_cards: 1,
+              done_cards: 1,
+              open_cards: 0,
+              has_changelog: true,
+              has_release_notes: true,
+              has_visual_proof: false,
+              missing_count: 0,
+            },
+          },
+          {
+            key: '/ws/dreams',
+            name: 'dreams',
+            path: '/ws/dreams',
+            latest_tag: 'v0.1.0',
+            ahead_count: 2,
+            dirty_count: 1,
+            suggested_bump: 'patch',
+            suggested_version: 'v0.1.1',
+            patch_version: 'v0.1.1',
+            minor_version: 'v0.2.0',
+            major_version: 'v1.0.0',
+            target_version: 'v0.1.1',
+            composing_cards: [],
+            checklist: {
+              working_tree_clean: false,
+              dirty_count: 1,
+              total_cards: 0,
+              done_cards: 0,
+              open_cards: 0,
+              has_changelog: false,
+              has_release_notes: false,
+              has_visual_proof: false,
+              missing_count: 2,
+            },
+          },
+        ],
+      },
+    });
+
+    await expect(frame.locator('.tabby-rel-workbench')).toBeVisible();
+
+    const releaseSelectors = [
+      '.tabby-inline-title',
+      '.tabby-rel-wave-tab.is-active',
+      '.tabby-rel-wb-name',
+      '.tabby-rel-ver-btn.is-selected',
+      '.tabby-rel-check-item strong',
+      '.tabby-rel-comp-title',
+    ];
+
+    const light = await measureContrastInFrame(page, releaseSelectors);
+    expect(light.theme).toBe('light');
+    for (const item of light.results) {
+      expect(item.found, `missing selector in light: ${item.selector}`).toBe(true);
+      expect(item.ratio, `low contrast in light for ${item.selector}`).toBeGreaterThanOrEqual(4.5);
+    }
+
+    await setHostTheme('dark');
+    await expect
+      .poll(async () => {
+        const rep = await measureContrastInFrame(page, releaseSelectors);
+        return (
+          rep.theme === 'dark' &&
+          rep.results.every((r) => r.found && r.ratio >= 4.5)
+        );
+      })
+      .toBe(true);
+  });
 });

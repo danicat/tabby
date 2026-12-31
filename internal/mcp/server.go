@@ -315,7 +315,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_config",
-		Description: "Read or configure Tabby settings, Google Cloud Storage backend (local, backup, or remote), columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, mini_apps, enable_gcs_storage, storage, default_model, workspace_roots, locked, columns), backup_now, restore_backup, gc_blobs, create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
+		Description: "Read or configure Tabby settings, Google Cloud Storage backend (local, backup, or remote), columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, mini_apps, excluded_release_workspaces, enable_gcs_storage, storage, default_model, workspace_roots, locked, columns), backup_now, restore_backup, gc_blobs, create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
 		Meta:        modelAppMeta,
 	}, s.handleConfig)
 
@@ -411,7 +411,7 @@ func (s *Server) addMiniAppToolLocked(id string) {
 		sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 			Name:        domain.MiniAppReleases,
 			Title:       "Tabby Releases",
-			Description: "Render a compact 3-tab inline release snapshot (Pending, In Progress, Released) directly in chat across discovered Git workspaces and active release cards so the user can queue patch or minor version bumps, hold repos, or flag releases to discuss.",
+			Description: "Render a context-aware inline Release Control Center directly in chat: focused single-project Release Workbench (workspace or card_id), multi-project Release Wave with one tab per project (workspaces or card_ids), or full 3-tab Portfolio Snapshot (In Progress, Pending, Released) when unscoped.",
 			Meta:        s.inlineReleasesMeta,
 		}, s.handleReleases)
 	}

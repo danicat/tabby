@@ -687,6 +687,7 @@ export function useTabbyBoard({
     theme: ThemePreference;
     show_prompts: boolean;
     mini_apps: MiniAppsSettings;
+    excluded_release_workspaces?: string[];
     enable_gcs_storage: boolean;
     default_model?: string;
     workspace_roots?: string[];
@@ -720,6 +721,7 @@ export function useTabbyBoard({
         theme: nextTheme,
         show_prompts: patch.show_prompts,
         mini_apps: patch.mini_apps,
+        excluded_release_workspaces: patch.excluded_release_workspaces,
         enable_gcs_storage: patch.enable_gcs_storage,
         storage: patch.storage,
       });
@@ -740,6 +742,7 @@ export function useTabbyBoard({
         theme: nextTheme,
         show_prompts: patch.show_prompts,
         mini_apps: patch.mini_apps,
+        excluded_release_workspaces: patch.excluded_release_workspaces,
         enable_gcs_storage: patch.enable_gcs_storage,
         default_model: patch.default_model,
         workspace_roots: patch.workspace_roots,

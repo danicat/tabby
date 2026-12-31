@@ -199,11 +199,14 @@ type RetroOutput struct {
 }
 
 type ReleasesInput struct {
-	Title           string   `json:"title,omitempty" jsonschema:"Optional heading for the inline releases card (defaults to Releases)."`
+	Title           string   `json:"title,omitempty" jsonschema:"Optional heading for the inline releases card (defaults to Releases or the scoped project/wave title)."`
 	Prompt          string   `json:"prompt,omitempty" jsonschema:"Optional one-sentence guidance shown above the tabs."`
-	Workspaces      []string `json:"workspaces,omitempty" jsonschema:"Optional workspace names or paths to include (defaults to all discovered Git workspaces)."`
+	Workspace       string   `json:"workspace,omitempty" jsonschema:"Optional single workspace name or path to open a focused single-project Release Workbench."`
+	Workspaces      []string `json:"workspaces,omitempty" jsonschema:"Optional workspace names or paths to open the Release Workbench (1 project = focused workbench; 2+ projects = multi-project wave with one tab per project). Omit for Portfolio Snapshot mode."`
+	CardID          string   `json:"card_id,omitempty" jsonschema:"Optional single release card ID (for example T-0447) to open a focused single-project Release Workbench."`
+	CardIDs         []string `json:"card_ids,omitempty" jsonschema:"Optional release card IDs to open the Release Workbench (one tab per project/release when 2+)."`
 	Query           string   `json:"query,omitempty" jsonschema:"Optional case-insensitive text search across workspace names, tags, commit highlights, and release cards."`
-	IncludeUntagged bool     `json:"include_untagged,omitempty" jsonschema:"Include Git repositories with no version tags yet in Pending (default false)."`
+	IncludeUntagged bool     `json:"include_untagged,omitempty" jsonschema:"Include Git repositories with no semver tags yet in Pending (default false)."`
 }
 
 type ReleaseRepo struct {
@@ -217,6 +220,7 @@ type ReleaseRepo struct {
 	DirtyCount       int      `json:"dirty_count"`
 	Highlights       []string `json:"highlights,omitempty"`
 	Untagged         bool     `json:"untagged,omitempty"`
+	NonSemverTag     bool     `json:"non_semver_tag,omitempty"`
 }
 
 type InProgressRelease struct {
@@ -227,18 +231,69 @@ type InProgressRelease struct {
 	TargetVersion string   `json:"target_version,omitempty"`
 	ColumnID      string   `json:"column_id"`
 	ColumnLabel   string   `json:"column_label"`
+	Stage         string   `json:"stage,omitempty"`
+	Escalated     bool     `json:"escalated,omitempty"`
+	IsRunning     bool     `json:"is_running,omitempty"`
+	NeedsAction   bool     `json:"needs_action,omitempty"`
+	Summary       string   `json:"summary,omitempty"`
+	MediaCount    int      `json:"media_count,omitempty"`
+	MediaNames    []string `json:"media_names,omitempty"`
 	BlockedBy     []string `json:"blocked_by,omitempty"`
 }
 
+type ReleaseComposingCard struct {
+	CardID      string `json:"card_id"`
+	Title       string `json:"title"`
+	ColumnID    string `json:"column_id"`
+	ColumnLabel string `json:"column_label"`
+	Done        bool   `json:"done"`
+	Selected    bool   `json:"selected"`
+}
+
+type ReleaseChecklist struct {
+	WorkingTreeClean bool     `json:"working_tree_clean"`
+	DirtyCount       int      `json:"dirty_count"`
+	TotalCards       int      `json:"total_cards"`
+	DoneCards        int      `json:"done_cards"`
+	OpenCards        int      `json:"open_cards"`
+	HasChangelog     bool     `json:"has_changelog"`
+	HasReleaseNotes  bool     `json:"has_release_notes"`
+	Attachments      []string `json:"attachments,omitempty"`
+	HasVisualProof   bool     `json:"has_visual_proof"`
+	MissingCount     int      `json:"missing_count"`
+}
+
+type ReleaseWorkbenchItem struct {
+	Key              string                 `json:"key"`
+	Name             string                 `json:"name"`
+	Path             string                 `json:"path,omitempty"`
+	LatestTag        string                 `json:"latest_tag,omitempty"`
+	Untagged         bool                   `json:"untagged,omitempty"`
+	AheadCount       int                    `json:"ahead_count"`
+	DirtyCount       int                    `json:"dirty_count"`
+	SuggestedBump    string                 `json:"suggested_bump,omitempty"`
+	SuggestedVersion string                 `json:"suggested_version,omitempty"`
+	PatchVersion     string                 `json:"patch_version,omitempty"`
+	MinorVersion     string                 `json:"minor_version,omitempty"`
+	MajorVersion     string                 `json:"major_version,omitempty"`
+	TargetVersion    string                 `json:"target_version,omitempty"`
+	Highlights       []string               `json:"highlights,omitempty"`
+	ActiveCard       *InProgressRelease     `json:"active_card,omitempty"`
+	ComposingCards   []ReleaseComposingCard `json:"composing_cards"`
+	Checklist        ReleaseChecklist       `json:"checklist"`
+}
+
 type ReleasesOutput struct {
-	Surface    string              `json:"surface"`
-	Title      string              `json:"title"`
-	Prompt     string              `json:"prompt,omitempty"`
-	Settings   domain.Settings     `json:"settings"`
-	Pending    []ReleaseRepo       `json:"pending"`
-	InProgress []InProgressRelease `json:"in_progress"`
-	Released   []ReleaseRepo       `json:"released"`
-	Revision   uint64              `json:"revision"`
+	Surface    string                 `json:"surface"`
+	Mode       string                 `json:"mode"`
+	Title      string                 `json:"title"`
+	Prompt     string                 `json:"prompt,omitempty"`
+	Settings   domain.Settings        `json:"settings"`
+	Workbench  []ReleaseWorkbenchItem `json:"workbench,omitempty"`
+	Pending    []ReleaseRepo          `json:"pending"`
+	InProgress []InProgressRelease    `json:"in_progress"`
+	Released   []ReleaseRepo          `json:"released"`
+	Revision   uint64                 `json:"revision"`
 }
 
 type QueryInput struct {
@@ -327,7 +382,8 @@ type ConfigInput struct {
 	Action             string                   `json:"action" jsonschema:"Action to perform: get, update, health, backup_now, restore_backup, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
 	Theme              string                   `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
 	ShowPrompts        *bool                    `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
-	MiniApps           *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan, tabby_review, and tabby_retro; all default to true)."`
+	MiniApps                  *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan, tabby_review, and tabby_retro; all default to true)."`
+	ExcludedReleaseWorkspaces *[]string                `json:"excluded_release_workspaces,omitempty" jsonschema:"Workspace names or paths hidden from the Releases Portfolio Pending list (persisted ignore list). Pass an empty list to unhide all."`
 	EnableGCSStorage   *bool                    `json:"enable_gcs_storage,omitempty" jsonschema:"Enable (true) or disable (false, default) the optional Google Cloud Storage backup and remote board feature."`
 	Storage            *domain.StorageConfig    `json:"storage,omitempty" jsonschema:"Optional storage backend configuration for action update: {mode: local|backup|remote, bucket, prefix, endpoint}."`
 	Approved           bool                     `json:"approved,omitempty" jsonschema:"Set true only after explicit human approval when running destructive actions such as restore_backup."`

@@ -52,6 +52,7 @@ export interface Settings {
   enable_gcs_storage?: boolean;
   storage?: StorageConfig;
   mini_apps?: MiniAppsSettings;
+  excluded_release_workspaces?: string[];
 }
 
 export interface DiscoveredWorkspace {
@@ -349,8 +350,31 @@ export interface RetroPayload {
   revision: number;
 }
 
-export type ReleaseTab = 'pending' | 'in_progress' | 'released';
-export type PendingReleaseAction = 'patch' | 'minor' | 'discuss' | 'hold';
+export type ReleasesMode = 'portfolio' | 'workbench';
+export type ReleaseTab = 'in_progress' | 'pending' | 'released';
+export type PendingReleaseAction = 'patch' | 'minor' | 'major' | 'discuss' | 'hold' | 'hide' | 'inspect';
+export type InProgressReleaseAction =
+  | 'ship'
+  | 'rework'
+  | 'start'
+  | 'cancel'
+  | 'retry'
+  | 'stop'
+  | 'discuss'
+  | 'hold'
+  | 'inspect';
+export type WorkbenchReleaseAction =
+  | 'start_now'
+  | 'stage_ready'
+  | 'update_scope'
+  | 'cancel'
+  | 'stop_run'
+  | 'retry'
+  | 'ship'
+  | 'rework'
+  | 'discuss'
+  | 'hold';
+export type ReleaseStage = 'ready' | 'execute' | 'approval' | 'escalated';
 
 export interface ReleaseRepo {
   name: string;
@@ -358,11 +382,12 @@ export interface ReleaseRepo {
   latest_tag?: string;
   released_at?: string;
   ahead_count: number;
-  suggested_bump?: 'patch' | 'minor' | '';
+  suggested_bump?: 'patch' | 'minor' | 'major' | '';
   suggested_version?: string;
   dirty_count: number;
   highlights?: string[];
   untagged?: boolean;
+  non_semver_tag?: boolean;
 }
 
 export interface InProgressRelease {
@@ -373,14 +398,65 @@ export interface InProgressRelease {
   target_version?: string;
   column_id: string;
   column_label: string;
+  stage?: ReleaseStage;
+  escalated?: boolean;
+  is_running?: boolean;
+  needs_action?: boolean;
+  summary?: string;
+  media_count?: number;
+  media_names?: string[];
   blocked_by?: string[];
+}
+
+export interface ReleaseComposingCard {
+  card_id: string;
+  title: string;
+  column_id: string;
+  column_label: string;
+  done: boolean;
+  selected: boolean;
+}
+
+export interface ReleaseChecklist {
+  working_tree_clean: boolean;
+  dirty_count: number;
+  total_cards: number;
+  done_cards: number;
+  open_cards: number;
+  has_changelog: boolean;
+  has_release_notes: boolean;
+  attachments?: string[];
+  has_visual_proof: boolean;
+  missing_count: number;
+}
+
+export interface ReleaseWorkbenchItem {
+  key: string;
+  name: string;
+  path?: string;
+  latest_tag?: string;
+  untagged?: boolean;
+  ahead_count: number;
+  dirty_count: number;
+  suggested_bump?: 'patch' | 'minor' | 'major' | '';
+  suggested_version?: string;
+  patch_version?: string;
+  minor_version?: string;
+  major_version?: string;
+  target_version?: string;
+  highlights?: string[];
+  active_card?: InProgressRelease;
+  composing_cards: ReleaseComposingCard[];
+  checklist: ReleaseChecklist;
 }
 
 export interface ReleasesPayload {
   surface: 'releases';
+  mode?: ReleasesMode;
   title: string;
   prompt?: string;
   settings: Settings;
+  workbench?: ReleaseWorkbenchItem[];
   pending: ReleaseRepo[];
   in_progress: InProgressRelease[];
   released: ReleaseRepo[];

@@ -356,7 +356,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		}
 
 		wantStorage := targetStorage != nil
-		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil || in.EnableGCSStorage != nil || in.MiniApps != nil
+		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil || in.EnableGCSStorage != nil || in.MiniApps != nil || in.ExcludedReleaseWorkspaces != nil
 		wantBoard := in.DefaultModel != nil || in.WorkspaceRoots != nil || in.Locked != nil || len(in.Columns) > 0
 
 		if wantStorage && wantBoard {
@@ -378,6 +378,9 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			}
 			if in.MiniApps != nil {
 				candidate.MiniApps = domain.MergeMiniApps(candidate.MiniApps, in.MiniApps)
+			}
+			if in.ExcludedReleaseWorkspaces != nil {
+				candidate.ExcludedReleaseWorkspaces = domain.DedupeStrings(*in.ExcludedReleaseWorkspaces)
 			}
 			if err := domain.ValidateSettings(candidate); err != nil {
 				return mcpui.ErrorResult("Invalid settings: %v.", err), ConfigOutput{}, nil
@@ -420,6 +423,9 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			}
 			if in.MiniApps != nil {
 				settings.MiniApps = domain.MergeMiniApps(settings.MiniApps, in.MiniApps)
+			}
+			if in.ExcludedReleaseWorkspaces != nil {
+				settings.ExcludedReleaseWorkspaces = domain.DedupeStrings(*in.ExcludedReleaseWorkspaces)
 			}
 			if err := domain.ValidateSettings(settings); err != nil {
 				return mcpui.ErrorResult("Invalid settings: %v.", err), ConfigOutput{}, nil

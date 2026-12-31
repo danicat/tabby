@@ -178,7 +178,8 @@ function AppRoot(): JSX.Element {
       );
     }
     if (tabby.inlinePayload.surface === 'releases') {
-      const relKey = `${tabby.inlinePayload.revision}:${tabby.inlinePayload.pending.length}:${tabby.inlinePayload.in_progress.length}:${tabby.inlinePayload.released.length}`;
+      const wbKeys = (tabby.inlinePayload.workbench ?? []).map((w) => w.key).join(',');
+      const relKey = `${tabby.inlinePayload.revision}:${tabby.inlinePayload.mode ?? 'portfolio'}:${wbKeys}:${tabby.inlinePayload.pending.length}:${tabby.inlinePayload.in_progress.length}:${tabby.inlinePayload.released.length}`;
       return (
         <main class="tabby-inline-shell">
           <InlineReleases key={relKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />

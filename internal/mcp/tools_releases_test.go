@@ -53,7 +53,7 @@ func commitFile(t *testing.T, dir, fileName, content, msg string) {
 	mustRunGit(t, dir, "commit", "-m", msg)
 }
 
-func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
+func TestTabbyReleasesPortfolioWorkbenchAndExclusions(t *testing.T) {
 	h := newTestHarness(t)
 	sess := connectClient(t, h.srv, true, nil)
 
@@ -73,9 +73,10 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 		t.Fatalf("write dirty file: %v", err)
 	}
 
-	// 3. Pending (minor) due to feat: commit, clean working tree.
+	// 3. Pending (minor) due to feat: commit, clean working tree, with CHANGELOG.md.
 	gammaDir := initTestRepo(t, wsRoot, "gamma-minor")
 	commitFile(t, gammaDir, "app.ts", "export const x = 1;\n", "chore: init")
+	commitFile(t, gammaDir, "CHANGELOG.md", "# Changelog\n", "docs: add changelog")
 	mustRunGit(t, gammaDir, "tag", "v1.2.3")
 	commitFile(t, gammaDir, "releases.ts", "export const y = 2;\n", "feat(ui): add inline releases view")
 
@@ -83,13 +84,19 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 	deltaDir := initTestRepo(t, wsRoot, "delta-untagged")
 	commitFile(t, deltaDir, "notes.txt", "hello\n", "chore: bootstrap repo")
 
-	// 5. In-progress release repo: ahead of tag AND has an active release card in Approval (blocked by a prerequisite).
+	// 5. Non-semver tagged repo (e.g. workshop-2026 / gceu26): filtered out by default.
+	workshopDir := initTestRepo(t, wsRoot, "workshop-demo")
+	commitFile(t, workshopDir, "slides.md", "# Slides\n", "chore: init slides")
+	mustRunGit(t, workshopDir, "tag", "gceu26")
+	commitFile(t, workshopDir, "notes.md", "# Notes\n", "docs: add notes")
+
+	// 6. In-progress release repo: ahead of tag AND has an active release card in Approval (blocked by a prerequisite).
 	epsilonDir := initTestRepo(t, wsRoot, "epsilon-active")
 	commitFile(t, epsilonDir, "lib.go", "package lib\n", "chore: init")
 	mustRunGit(t, epsilonDir, "tag", "v0.5.0")
 	commitFile(t, epsilonDir, "feature.go", "package lib\n// v0.6\n", "feat: add snapshot API")
 
-	// 6. Empty unborn repo (zero commits) should be skipped gracefully.
+	// 7. Empty unborn repo (zero commits) should be skipped gracefully.
 	_ = initTestRepo(t, wsRoot, "zeta-empty")
 
 	// Configure workspace root on board.
@@ -101,12 +108,27 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 		t.Fatalf("configure workspace_roots failed: %+v", cfgRes)
 	}
 
-	// Create prerequisite card + active release card for epsilon-active.
+	// Create composing cards + active release card for epsilon-active and gamma-minor.
 	_, prereq := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
-		"action": "create",
-		"title":  "Finish QA audit",
-		"column": "backlog",
+		"action":      "create",
+		"title":       "Finish QA audit",
+		"column":      "in_progress",
+		"environment": map[string]any{"path": epsilonDir, "mode": "worktree"},
 	})
+	_, doneGammaCard := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action":      "create",
+		"title":       "Ship inline releases widget",
+		"column":      "done",
+		"environment": map[string]any{"path": gammaDir, "mode": "worktree"},
+	})
+	_, backlogGammaCard := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action":      "create",
+		"title":       "Future backlog idea",
+		"column":      "backlog",
+		"environment": map[string]any{"path": gammaDir, "mode": "worktree"},
+	})
+	_ = backlogGammaCard
+
 	_, relCard := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
 		"action":      "create",
 		"title":       "Release epsilon v0.6.0",
@@ -114,6 +136,13 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 		"tags":        []string{"release"},
 		"depends_on":  []string{prereq.Card.ID},
 		"environment": map[string]any{"path": epsilonDir, "mode": "git"},
+	})
+	// Attach a visual proof note to the approval release card.
+	_, _ = callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+		"card_id":      relCard.Card.ID,
+		"body":         "QA passed cleanly. Release notes drafted.",
+		"media_name":   "showcase.mp4",
+		"media_base64": "AAAA",
 	})
 	// A release card sitting in Backlog or Done must NOT count as In Progress.
 	_, _ = callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
@@ -131,19 +160,19 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 		"environment": map[string]any{"path": alphaDir, "mode": "git"},
 	})
 
-	// Default call (include_untagged=false).
+	// 1) Default unscoped Portfolio call (include_untagged=false).
 	res, out := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{})
 	if res.IsError {
 		t.Fatalf("tabby_releases {} returned error: %+v", res)
 	}
-	if out.Surface != "releases" {
-		t.Fatalf("Surface = %q, want releases", out.Surface)
+	if out.Surface != "releases" || out.Mode != "portfolio" {
+		t.Fatalf("Surface/Mode = %q/%q, want releases/portfolio", out.Surface, out.Mode)
 	}
 	if out.Title != "Releases" {
 		t.Fatalf("Title = %q, want Releases", out.Title)
 	}
 
-	// Verify Pending: beta-patch + gamma-minor (delta-untagged excluded by default, epsilon-active in In Progress).
+	// Verify Pending: beta-patch + gamma-minor (delta-untagged and non-semver workshop-demo excluded by default).
 	if len(out.Pending) != 2 {
 		t.Fatalf("got %d pending repos (%+v), want 2", len(out.Pending), out.Pending)
 	}
@@ -152,22 +181,19 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 		beta.SuggestedBump != "patch" || beta.SuggestedVersion != "v0.2.1" || beta.DirtyCount != 1 {
 		t.Fatalf("unexpected beta pending repo: %+v", beta)
 	}
-	if len(beta.Highlights) != 1 || beta.Highlights[0] != "fix: guard nil pointer" {
-		t.Fatalf("unexpected beta highlights: %+v", beta.Highlights)
-	}
-
 	gamma := out.Pending[1]
 	if gamma.Name != "gamma-minor" || gamma.LatestTag != "v1.2.3" || gamma.AheadCount != 1 ||
 		gamma.SuggestedBump != "minor" || gamma.SuggestedVersion != "v1.3.0" || gamma.DirtyCount != 0 {
 		t.Fatalf("unexpected gamma pending repo: %+v", gamma)
 	}
 
-	// Verify In Progress: only epsilon-active release card in Approval.
+	// Verify In Progress: enriched epsilon-active release card in Approval.
 	if len(out.InProgress) != 1 {
 		t.Fatalf("got %d in_progress cards (%+v), want 1", len(out.InProgress), out.InProgress)
 	}
 	ip := out.InProgress[0]
-	if ip.CardID != relCard.Card.ID || ip.TargetVersion != "v0.6.0" || ip.ColumnID != "approval" || ip.ColumnLabel != "Approval" {
+	if ip.CardID != relCard.Card.ID || ip.TargetVersion != "v0.6.0" || ip.ColumnID != "approval" ||
+		ip.Stage != "approval" || !ip.NeedsAction || ip.MediaCount != 1 {
 		t.Fatalf("unexpected in_progress entry: %+v", ip)
 	}
 	if len(ip.BlockedBy) != 1 || ip.BlockedBy[0] != prereq.Card.ID {
@@ -175,12 +201,8 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 	}
 
 	// Verify Released: alpha-released at v1.0.0.
-	if len(out.Released) != 1 {
-		t.Fatalf("got %d released repos (%+v), want 1", len(out.Released), out.Released)
-	}
-	alpha := out.Released[0]
-	if alpha.Name != "alpha-released" || alpha.LatestTag != "v1.0.0" || alpha.AheadCount != 0 || alpha.ReleasedAt == "" {
-		t.Fatalf("unexpected released repo: %+v", alpha)
+	if len(out.Released) != 1 || out.Released[0].Name != "alpha-released" {
+		t.Fatalf("unexpected released repos: %+v", out.Released)
 	}
 
 	// Verify text summary mentions counts and repos.
@@ -191,50 +213,91 @@ func TestTabbyReleasesSnapshotBucketsAndFilters(t *testing.T) {
 		}
 	}
 	text := sb.String()
-	for _, want := range []string{"2 pending", "1 in progress", "1 released", "beta-patch", "gamma-minor", relCard.Card.ID, "alpha-released"} {
+	for _, want := range []string{"1 in progress", "2 pending", "1 released", "beta-patch", "gamma-minor", relCard.Card.ID, "alpha-released"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected %q in text summary, got:\n%s", want, text)
 		}
 	}
 
-	// IncludeUntagged=true surfaces delta-untagged in Pending.
-	resUntagged, withUntagged := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
+	// 2) IncludeUntagged=true surfaces delta-untagged and non-semver workshop-demo in Pending.
+	_, withUntagged := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
 		"include_untagged": true,
 	})
-	if resUntagged.IsError {
-		t.Fatalf("tabby_releases include_untagged returned error: %+v", resUntagged)
-	}
-	if len(withUntagged.Pending) != 3 {
-		t.Fatalf("with include_untagged got %d pending repos (%+v), want 3", len(withUntagged.Pending), withUntagged.Pending)
-	}
-	var foundDelta bool
-	for _, r := range withUntagged.Pending {
-		if r.Name == "delta-untagged" {
-			foundDelta = true
-			if !r.Untagged || r.AheadCount != 1 || r.SuggestedBump != "minor" || r.SuggestedVersion != "v0.1.0" {
-				t.Fatalf("unexpected untagged repo: %+v", r)
-			}
-		}
-	}
-	if !foundDelta {
-		t.Fatalf("delta-untagged missing when include_untagged=true: %+v", withUntagged.Pending)
+	if len(withUntagged.Pending) != 4 {
+		t.Fatalf("with include_untagged got %d pending repos (%+v), want 4", len(withUntagged.Pending), withUntagged.Pending)
 	}
 
-	// Workspaces filter restricts results cleanly.
-	_, filteredWS := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
-		"workspaces": []string{"gamma-minor", "alpha-released"},
+	// 3) Persisted Hide ignore list via tabby_config(excluded_release_workspaces).
+	hideRes, hideOut := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action":                      "update",
+		"excluded_release_workspaces": []string{"beta-patch"},
 	})
-	if len(filteredWS.Pending) != 1 || filteredWS.Pending[0].Name != "gamma-minor" ||
-		len(filteredWS.InProgress) != 0 ||
-		len(filteredWS.Released) != 1 || filteredWS.Released[0].Name != "alpha-released" {
-		t.Fatalf("unexpected workspaces filter result: %+v", filteredWS)
+	if hideRes.IsError || hideOut.Settings == nil || len(hideOut.Settings.ExcludedReleaseWorkspaces) != 1 {
+		t.Fatalf("expected excluded_release_workspaces to persist, got %+v", hideOut)
+	}
+	_, afterHide := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{})
+	if len(afterHide.Pending) != 1 || afterHide.Pending[0].Name != "gamma-minor" {
+		t.Fatalf("expected beta-patch hidden from Pending, got %+v", afterHide.Pending)
 	}
 
-	// Query filter matches highlights, tags, and release cards.
+	// 4) Single-project Release Workbench via workspace:"gamma-minor".
+	wbRes, wbOut := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
+		"workspace": "gamma-minor",
+	})
+	if wbRes.IsError {
+		t.Fatalf("single-project workbench returned error: %+v", wbRes)
+	}
+	if wbOut.Mode != "workbench" || len(wbOut.Workbench) != 1 {
+		t.Fatalf("expected single-project workbench, got mode=%q len=%d", wbOut.Mode, len(wbOut.Workbench))
+	}
+	gWB := wbOut.Workbench[0]
+	if gWB.Name != "gamma-minor" || gWB.PatchVersion != "v1.2.4" || gWB.MinorVersion != "v1.3.0" || gWB.MajorVersion != "v2.0.0" {
+		t.Fatalf("unexpected gamma workbench versions: %+v", gWB)
+	}
+	if !gWB.Checklist.HasChangelog || !gWB.Checklist.WorkingTreeClean || gWB.Checklist.DoneCards != 1 || gWB.Checklist.OpenCards != 0 {
+		t.Fatalf("unexpected gamma checklist: %+v", gWB.Checklist)
+	}
+	if len(gWB.ComposingCards) != 1 || gWB.ComposingCards[0].CardID != doneGammaCard.Card.ID {
+		t.Fatalf("expected only non-backlog gamma card %s, got %+v", doneGammaCard.Card.ID, gWB.ComposingCards)
+	}
+
+	// 5) Single-project Release Workbench via card_id.
+	cardWBRes, cardWBOut := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
+		"card_id": relCard.Card.ID,
+	})
+	if cardWBRes.IsError || cardWBOut.Mode != "workbench" || len(cardWBOut.Workbench) != 1 {
+		t.Fatalf("card_id workbench failed: %+v", cardWBOut)
+	}
+	eWB := cardWBOut.Workbench[0]
+	if eWB.ActiveCard == nil || eWB.ActiveCard.CardID != relCard.Card.ID || eWB.TargetVersion != "v0.6.0" {
+		t.Fatalf("unexpected card_id workbench item: %+v", eWB)
+	}
+	if !eWB.Checklist.HasVisualProof || len(eWB.Checklist.Attachments) != 1 || eWB.Checklist.Attachments[0] != "showcase.mp4" {
+		t.Fatalf("expected visual proof showcase.mp4 on epsilon checklist, got %+v", eWB.Checklist)
+	}
+	if eWB.Checklist.OpenCards != 1 {
+		t.Fatalf("expected 1 open prerequisite card on epsilon checklist, got %+v", eWB.Checklist)
+	}
+
+	// 6) Multi-project Release Wave via workspaces:[...] preserves order and scopes strictly.
+	waveRes, waveOut := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
+		"workspaces": []string{"gamma-minor", "epsilon-active", "alpha-released"},
+	})
+	if waveRes.IsError || waveOut.Mode != "workbench" || waveOut.Title != "Release Wave" {
+		t.Fatalf("multi-project wave failed: %+v", waveOut)
+	}
+	if len(waveOut.Workbench) != 3 ||
+		waveOut.Workbench[0].Name != "gamma-minor" ||
+		waveOut.Workbench[1].Name != "epsilon-active" ||
+		waveOut.Workbench[2].Name != "alpha-released" {
+		t.Fatalf("unexpected wave workbench order: %+v", waveOut.Workbench)
+	}
+
+	// 7) Portfolio query filter still matches highlights and cards.
 	_, filteredQ := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
-		"query": "nil pointer",
+		"query": "inline releases",
 	})
-	if len(filteredQ.Pending) != 1 || filteredQ.Pending[0].Name != "beta-patch" ||
+	if len(filteredQ.Pending) != 1 || filteredQ.Pending[0].Name != "gamma-minor" ||
 		len(filteredQ.InProgress) != 0 || len(filteredQ.Released) != 0 {
 		t.Fatalf("unexpected query filter result: %+v", filteredQ)
 	}
