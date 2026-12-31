@@ -139,6 +139,9 @@ func (s *Server) handleQuery(ctx context.Context, _ *sdkmcp.CallToolRequest, in 
 		if cardID == "" {
 			return mcpui.ErrorResult("card_id is required when view is \"card\"."), QueryOutput{}, nil
 		}
+		if in.EventLimit < 0 {
+			return mcpui.ErrorResult("event_limit must be non-negative."), QueryOutput{}, nil
+		}
 		card, err := s.repo.GetCard(ctx, cardID)
 		if err != nil {
 			return toolErr[QueryOutput](err)
@@ -147,9 +150,27 @@ func (s *Server) handleQuery(ctx context.Context, _ *sdkmcp.CallToolRequest, in 
 		if err != nil {
 			return toolErr[QueryOutput](err)
 		}
+		s.enrichCardBlobPaths(&card)
+		mediaRefs := collectCardMediaRefs(card)
+		totalEvents := len(card.Events)
+		var (
+			totalEventsPtr   *int
+			omittedEventsPtr *int
+		)
+		if in.EventLimit > 0 && totalEvents > in.EventLimit {
+			card.Events = card.Events[totalEvents-in.EventLimit:]
+			omitted := totalEvents - len(card.Events)
+			totalEventsPtr = &totalEvents
+			omittedEventsPtr = &omitted
+		}
 		return mcpui.StructuredResult(
-			formatCardQueryText(card),
-			QueryOutput{Revision: rev, Card: &card},
+			formatCardQueryText(card, mediaRefs, totalEvents, in.EventLimit),
+			QueryOutput{
+				Revision:      rev,
+				Card:          &card,
+				TotalEvents:   totalEventsPtr,
+				OmittedEvents: omittedEventsPtr,
+			},
 		)
 
 	case "runs":
@@ -193,6 +214,45 @@ func (s *Server) handleQuery(ctx context.Context, _ *sdkmcp.CallToolRequest, in 
 
 	default:
 		return mcpui.ErrorResult("Invalid view %q: use board, card, or runs.", in.View), QueryOutput{}, nil
+	}
+}
+
+func (s *Server) resolveLocalBlobPath(blobID string) string {
+	if resolver, ok := s.repo.(store.LocalBlobPathResolver); ok {
+		if p, found := resolver.LocalBlobPath(blobID); found {
+			return p
+		}
+	}
+	return ""
+}
+
+func (s *Server) enrichCardBlobPaths(card *domain.Card) {
+	if card == nil {
+		return
+	}
+	if len(card.Media) > 0 {
+		media := make([]domain.MediaRef, len(card.Media))
+		copy(media, card.Media)
+		for i := range media {
+			media[i].BlobPath = s.resolveLocalBlobPath(media[i].BlobID)
+		}
+		card.Media = media
+	}
+	if len(card.Events) > 0 {
+		events := make([]domain.Event, len(card.Events))
+		copy(events, card.Events)
+		for i := range events {
+			if len(events[i].Media) == 0 {
+				continue
+			}
+			em := make([]domain.MediaRef, len(events[i].Media))
+			copy(em, events[i].Media)
+			for j := range em {
+				em[j].BlobPath = s.resolveLocalBlobPath(em[j].BlobID)
+			}
+			events[i].Media = em
+		}
+		card.Events = events
 	}
 }
 

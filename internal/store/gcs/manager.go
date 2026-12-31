@@ -534,6 +534,15 @@ func (m *Manager) OpenBlob(ctx context.Context, blobID string) (io.ReadSeekClose
 	return m.current().OpenBlob(ctx, blobID)
 }
 
+// LocalBlobPath delegates to the active repository when it is backed by a local
+// filesystem blob directory, returning ("", false) for remote-only stores.
+func (m *Manager) LocalBlobPath(blobID string) (string, bool) {
+	if resolver, ok := m.current().(store.LocalBlobPathResolver); ok {
+		return resolver.LocalBlobPath(blobID)
+	}
+	return "", false
+}
+
 func (m *Manager) SweepOrphanBlobs(ctx context.Context, graceWindow time.Duration) (domain.BlobGCResult, error) {
 	return m.current().SweepOrphanBlobs(ctx, graceWindow)
 }

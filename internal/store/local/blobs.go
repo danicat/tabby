@@ -195,6 +195,24 @@ func (s *Store) OpenBlob(ctx context.Context, blobID string) (io.ReadSeekCloser,
 	return f, mimeType, nil
 }
 
+// LocalBlobPath returns the absolute local filesystem path for blobID when the
+// blob file exists on disk.
+func (s *Store) LocalBlobPath(blobID string) (string, bool) {
+	dataPath, _, err := s.safeBlobPaths(blobID)
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Stat(dataPath)
+	if err != nil || info.IsDir() {
+		return "", false
+	}
+	absPath, err := filepath.Abs(dataPath)
+	if err != nil {
+		return "", false
+	}
+	return absPath, true
+}
+
 // SweepOrphanBlobs performs a ref-counted garbage collection sweep of blobs/
 // under the exclusive store lock. It scans all active and archived cards
 // (both card.Media and events.jsonl media refs) and deletes unreferenced blob

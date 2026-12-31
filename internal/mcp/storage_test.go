@@ -425,3 +425,105 @@ func TestMCPStorageParityConfigureBackupRestoreAndSync(t *testing.T) {
 		t.Fatalf("expected mixed-case Backup mode to fail while GCS is disabled")
 	}
 }
+
+func TestQueryCardBlobPathOmittedInRemoteMode(t *testing.T) {
+	ctx := t.Context()
+	gcsSrv := newMinimalGCSHTTPTestServer(t, "tabby-mcp-bucket")
+	dir := t.TempDir()
+
+	mgr, err := gcsstore.NewManager(ctx, gcsstore.ManagerConfig{
+		DataDir:      dir,
+		SettingsPath: filepath.Join(dir, "settings.json"),
+		Initial:      domain.StorageConfig{Mode: domain.StorageModeLocal},
+		SyncBackup:   true,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	t.Cleanup(func() { _ = mgr.Close() })
+
+	srv, err := tabbymcp.New(tabbymcp.Config{
+		Repo:    mgr,
+		Storage: mgr,
+		Backend: &stubBackend{},
+		AppHTML: []byte("<html><body>stub</body></html>"),
+		Version: "test",
+	})
+	if err != nil {
+		t.Fatalf("mcp.New: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+
+	sess := connectClient(t, srv, false, nil)
+
+	// Create a card and attach a blob while in local mode.
+	res, created := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "create", "title": "Remote blob_path test",
+	})
+	if res.IsError || created.Card == nil {
+		t.Fatalf("create card: %+v", res)
+	}
+	ref, err := mgr.PutBlob(ctx, "proof.txt", strings.NewReader("remote proof"))
+	if err != nil {
+		t.Fatalf("PutBlob: %v", err)
+	}
+	res, _ = callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+		"card_id":        created.Card.ID,
+		"body":           "attach proof",
+		"media_blob_ids": []string{ref.BlobID},
+	})
+	if res.IsError {
+		t.Fatalf("tabby_note: %+v", res)
+	}
+
+	// Local mode includes blob_path.
+	res, localOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{
+		"view": "card", "card_id": created.Card.ID,
+	})
+	if res.IsError || localOut.Card == nil {
+		t.Fatalf("local query: %+v", res)
+	}
+	var localPath string
+	for _, ev := range localOut.Card.Events {
+		for _, m := range ev.Media {
+			if m.BlobID == ref.BlobID {
+				localPath = m.BlobPath
+			}
+		}
+	}
+	if localPath == "" {
+		t.Fatalf("expected blob_path in local mode, got empty")
+	}
+
+	// Switch to remote GCS mode: blob_path must be omitted cleanly.
+	enableRes, _ := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action":             "update",
+		"enable_gcs_storage": true,
+		"storage": map[string]any{
+			"mode":     "remote",
+			"bucket":   "tabby-mcp-bucket",
+			"prefix":   "mcp-remote-blobs",
+			"endpoint": gcsSrv.URL,
+		},
+	})
+	if enableRes.IsError {
+		t.Fatalf("switch to remote mode failed: %+v", enableRes)
+	}
+
+	res, remoteOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{
+		"view": "card", "card_id": created.Card.ID,
+	})
+	if res.IsError || remoteOut.Card == nil {
+		t.Fatalf("remote query: %+v", res)
+	}
+	for _, ev := range remoteOut.Card.Events {
+		for _, m := range ev.Media {
+			if m.BlobPath != "" {
+				t.Fatalf("expected empty blob_path in remote mode, got %q", m.BlobPath)
+			}
+		}
+	}
+	if strings.Contains(resultText(t, res), "blob_path:") {
+		t.Fatalf("expected blob_path omitted from formatted text in remote mode:\n%s", resultText(t, res))
+	}
+}

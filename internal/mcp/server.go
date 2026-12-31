@@ -297,7 +297,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_query",
-		Description: "Read Tabby state with readable text and structured data. Views: board (columns, attention queue, live runs, and filtered or paged cards), card (full card description, facts, media, and event history), and runs (active automated runs and live worker logs by run_id or card_id).",
+		Description: "Read Tabby state with readable text and structured data. Views: board (columns, attention queue, live runs, and filtered or paged cards), card (full card description, facts, media with local blob_path when available, and event history with optional event_limit), and runs (active automated runs and live worker logs by run_id or card_id).",
 		Meta:        modelAppMeta,
 	}, s.handleQuery)
 

@@ -252,25 +252,28 @@ type QueryInput struct {
 	SinceRevision uint64 `json:"since_revision,omitempty" jsonschema:"Optional board revision from a previous call; returns changed=false when nothing has changed."`
 	Limit         int    `json:"limit,omitempty" jsonschema:"Maximum number of cards to return when view is board (0 returns all matched cards; text output summarizes up to 50)."`
 	Offset        int    `json:"offset,omitempty" jsonschema:"Zero-based starting index for paging cards when view is board."`
+	EventLimit    int    `json:"event_limit,omitempty" jsonschema:"Optional maximum number of most recent events to return when view is card (0 returns all events)."`
 }
 
 type QueryOutput struct {
-	Changed    *bool                         `json:"changed,omitempty"`
-	Revision   uint64                        `json:"revision,omitempty"`
-	Board      *domain.Board                 `json:"board,omitempty"`
-	Cards      *[]domain.CardSummary         `json:"cards,omitempty"`
-	Workspaces *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
-	Workflows  *[]domain.Workflow            `json:"workflows,omitempty"`
-	Tags       *[]domain.TagDef              `json:"tags,omitempty"`
-	Prompts    *[]domain.Prompt              `json:"prompts,omitempty"`
-	Card       *domain.Card                  `json:"card,omitempty"`
-	Attention    *[]AttentionItem            `json:"attention,omitempty"`
-	LiveRuns      *[]domain.LiveRun           `json:"live_runs,omitempty"`
-	ArchivedCount *int                        `json:"archived_count,omitempty"`
-	Log           string                      `json:"log,omitempty"`
-	Prompt       string                      `json:"prompt,omitempty"`
-	Conversation *[]domain.ConversationEntry `json:"conversation,omitempty"`
-	Total        *int                        `json:"total,omitempty"`
+	Changed       *bool                         `json:"changed,omitempty"`
+	Revision      uint64                        `json:"revision,omitempty"`
+	Board         *domain.Board                 `json:"board,omitempty"`
+	Cards         *[]domain.CardSummary         `json:"cards,omitempty"`
+	Workspaces    *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
+	Workflows     *[]domain.Workflow            `json:"workflows,omitempty"`
+	Tags          *[]domain.TagDef              `json:"tags,omitempty"`
+	Prompts       *[]domain.Prompt              `json:"prompts,omitempty"`
+	Card          *domain.Card                  `json:"card,omitempty"`
+	Attention     *[]AttentionItem              `json:"attention,omitempty"`
+	LiveRuns      *[]domain.LiveRun             `json:"live_runs,omitempty"`
+	ArchivedCount *int                          `json:"archived_count,omitempty"`
+	Log           string                        `json:"log,omitempty"`
+	Prompt        string                        `json:"prompt,omitempty"`
+	Conversation  *[]domain.ConversationEntry   `json:"conversation,omitempty"`
+	Total         *int                          `json:"total,omitempty"`
+	TotalEvents   *int                          `json:"total_events,omitempty"`
+	OmittedEvents *int                          `json:"omitted_events,omitempty"`
 }
 
 type CardInput struct {

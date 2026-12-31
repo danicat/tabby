@@ -632,6 +632,7 @@ type MediaRef struct {
 	FileName  string    `json:"file_name" yaml:"file_name"`
 	MimeType  string    `json:"mime_type" yaml:"mime_type"`
 	SizeBytes int64     `json:"size_bytes" yaml:"size_bytes"`
+	BlobPath  string    `json:"blob_path,omitempty" yaml:"-"`
 }
 
 // BlobGCResult summarizes one ref-counted garbage collection sweep of blobs/.

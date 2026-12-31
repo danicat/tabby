@@ -63,10 +63,13 @@ In **full autopilot**, move unblocked cards into the next automatic execution co
 
 ### 2. Inspect cards in Approval
 
-For every watched card sitting in **Approval** (or any manual review column before **Deploy** / **Done**), call `tabby_query` (`view: "card"`, `card_id: "..."`) and inspect:
+For every watched card sitting in **Approval** (or any manual review column before **Deploy** / **Done**), call `tabby_query` (`view: "card"`, `card_id: "..."`, `event_limit: 10`). Always pass `event_limit` (for example `10`) on `tabby_query` `view: "card"` polling checks so long cards stay compact and never spill tool output into temp files; omit `event_limit` only when you need the full event history.
+
+Inspect:
 - Acceptance criteria in the description.
 - Engine-verified `fact_strip` (`head_sha`, `diff_stat`, and `gate_results`).
-- QA verdict comments and attached evidence (screenshots, logs, reports, or documented non-UI proof).
+- QA verdict comments and attached evidence (screenshots, showcase videos, logs, reports, or documented non-UI proof).
+- **Visual inspection of UI attachments:** Before approving any UI card into **Deploy**, inspect attached screenshots and showcase videos directly with `read_file` using the `blob_path` returned by `tabby_query`. If `blob_path` is omitted (for example on a remote-only board where blobs are not stored locally), note that visual media could not be inspected locally.
 
 Then act according to the active mode:
 
@@ -75,6 +78,7 @@ Then act according to the active mode:
   - Every acceptance criterion is satisfied.
   - Engine-verified gates passed (and Git state is clean for code cards).
   - QA passed with concrete evidence or an explicit, valid exemption.
+  - For UI cards, attached screenshots and showcase videos have been visually inspected via `read_file` using `blob_path` (when available locally) and match the acceptance criteria.
   - No unresolved product questions, security concerns, or unexpected side effects remain.
 - **Full autopilot (bounce back for rework):** Move the card back (`Approval -> Execute`, or the column's `reject_to` target) with a concrete, numbered `reason` naming the exact missing criteria, failed checks, or defects to fix. Never bounce with vague feedback.
 
@@ -112,4 +116,8 @@ When either condition holds:
 | `T-0001` | Done | Merged and verified |
 | `T-0002` | Approval | Waiting on human decision (watch-only) |
 
-While work is still running cleanly between wakeups, keep status notes brief (one short line when state changes, and stay concise when nothing changed).
+### Quiet no-op check-ins
+
+While work is still running between wakeups:
+- When nothing moved or changed, post a single concise one-line check-in (for example, `Autopilot check-in: no movement; T-0001 still running in Execute.`) and skip tables or repeated summaries.
+- When a card moves, promotes, approves, or bounces, report the state change in one or two concise lines.

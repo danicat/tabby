@@ -139,7 +139,7 @@ func formatAttentionTarget(a AttentionItem) string {
 	}
 }
 
-func formatCardQueryText(card domain.Card) string {
+func formatCardQueryText(card domain.Card, mediaRefs []domain.MediaRef, totalEvents int, eventLimit int) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# %s: %s\n", card.ID, card.Title)
 	fmt.Fprintf(&sb, "Column: %s | Revision: %d\n", card.Column, card.Revision)
@@ -194,12 +194,16 @@ func formatCardQueryText(card domain.Card) string {
 		}
 	}
 
-	mediaRefs := collectCardMediaRefs(card)
 	if len(mediaRefs) > 0 {
 		sb.WriteString("Media:\n")
 		for _, m := range mediaRefs {
-			fmt.Fprintf(&sb, "- %s (blob_id: %s, kind: %s, mime: %s, size: %d bytes)\n",
-				m.FileName, m.BlobID, m.Kind, m.MimeType, m.SizeBytes)
+			if m.BlobPath != "" {
+				fmt.Fprintf(&sb, "- %s (blob_id: %s, kind: %s, mime: %s, size: %d bytes, blob_path: %s)\n",
+					m.FileName, m.BlobID, m.Kind, m.MimeType, m.SizeBytes, m.BlobPath)
+			} else {
+				fmt.Fprintf(&sb, "- %s (blob_id: %s, kind: %s, mime: %s, size: %d bytes)\n",
+					m.FileName, m.BlobID, m.Kind, m.MimeType, m.SizeBytes)
+			}
 		}
 	}
 
@@ -216,9 +220,15 @@ func formatCardQueryText(card domain.Card) string {
 		sb.WriteString("(no events)\n")
 	} else {
 		events := card.Events
-		if len(events) > maxCardEventsText {
-			fmt.Fprintf(&sb, "Showing most recent %d of %d events:\n", maxCardEventsText, len(events))
+		if totalEvents < len(events) {
+			totalEvents = len(events)
+		}
+		if eventLimit == 0 && len(events) > maxCardEventsText {
 			events = events[len(events)-maxCardEventsText:]
+		}
+		if len(events) < totalEvents {
+			omitted := totalEvents - len(events)
+			fmt.Fprintf(&sb, "Showing most recent %d of %d events (%d omitted):\n", len(events), totalEvents, omitted)
 		}
 		for _, ev := range events {
 			sb.WriteString(formatEventLine(ev))

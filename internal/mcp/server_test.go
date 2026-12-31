@@ -2441,3 +2441,181 @@ func TestRetryRunRejectsArbitraryTargetColumns(t *testing.T) {
 		t.Fatalf("expected rejected retry_run to preserve column and active lease, got %+v", stillActive)
 	}
 }
+
+func TestQueryCardBlobPathAndEventLimit(t *testing.T) {
+	h := newTestHarness(t)
+	sess := connectClient(t, h.srv, false, nil)
+
+	// Upload two blobs: one attached to card.Media via CreateCard, one attached to an early note event.
+	pngBytes := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("01234567")...)
+	cardMediaRef, err := h.repo.PutBlob(t.Context(), "card-proof.png", bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("PutBlob card-proof: %v", err)
+	}
+	eventMediaRef, err := h.repo.PutBlob(t.Context(), "showcase.txt", strings.NewReader("early event attachment"))
+	if err != nil {
+		t.Fatalf("PutBlob showcase: %v", err)
+	}
+
+	created, err := h.repo.CreateCard(t.Context(), domain.CreateCard{
+		Title: "Autopilot query test",
+		Media: []domain.MediaRef{cardMediaRef},
+	})
+	if err != nil {
+		t.Fatalf("CreateCard: %v", err)
+	}
+
+	res, _ := callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+		"card_id":        created.ID,
+		"body":           "FIRST_ATTACHMENT_EVENT",
+		"media_blob_ids": []string{eventMediaRef.BlobID},
+	})
+	if res.IsError {
+		t.Fatalf("tabby_note attachment failed: %+v", res)
+	}
+
+	// Append 14 more events so total events > 15.
+	for i := 1; i <= 14; i++ {
+		res, _ = callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+			"card_id": created.ID,
+			"body":    fmt.Sprintf("POLL_EVENT_%02d", i),
+		})
+		if res.IsError {
+			t.Fatalf("tabby_note %d failed: %+v", i, res)
+		}
+	}
+
+	// 1. Default query (omitting event_limit) returns full event history and local blob_path on all media.
+	res, fullOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{
+		"view":    "card",
+		"card_id": created.ID,
+	})
+	if res.IsError || fullOut.Card == nil {
+		t.Fatalf("full query failed: %+v", res)
+	}
+	totalEvents := len(fullOut.Card.Events)
+	if totalEvents < 16 {
+		t.Fatalf("expected at least 16 events, got %d", totalEvents)
+	}
+	if fullOut.TotalEvents != nil || fullOut.OmittedEvents != nil {
+		t.Fatalf("expected nil TotalEvents/OmittedEvents when event_limit omitted, got %v/%v", fullOut.TotalEvents, fullOut.OmittedEvents)
+	}
+	if len(fullOut.Card.Media) != 1 || fullOut.Card.Media[0].BlobPath == "" {
+		t.Fatalf("expected blob_path on card.Media, got %+v", fullOut.Card.Media)
+	}
+	cardBlobPath := fullOut.Card.Media[0].BlobPath
+	if !filepath.IsAbs(cardBlobPath) {
+		t.Fatalf("expected absolute blob_path, got %q", cardBlobPath)
+	}
+	if _, err := os.Stat(cardBlobPath); err != nil {
+		t.Fatalf("expected card blob_path %q to exist on disk: %v", cardBlobPath, err)
+	}
+
+	var eventBlobPath string
+	for _, ev := range fullOut.Card.Events {
+		for _, m := range ev.Media {
+			if m.BlobID == eventMediaRef.BlobID {
+				eventBlobPath = m.BlobPath
+			}
+		}
+	}
+	if eventBlobPath == "" || !filepath.IsAbs(eventBlobPath) {
+		t.Fatalf("expected absolute blob_path on event media, got %q", eventBlobPath)
+	}
+	fullText := resultText(t, res)
+	if !strings.Contains(fullText, "blob_path: "+cardBlobPath) || !strings.Contains(fullText, "blob_path: "+eventBlobPath) {
+		t.Fatalf("expected formatted card text to include both blob_paths:\n%s", fullText)
+	}
+
+	// 2. event_limit: 5 returns only the latest 5 events, includes omitted-count note,
+	// and still lists the earlier event's attachment with its blob_path in Media:.
+	res, limOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{
+		"view":        "card",
+		"card_id":     created.ID,
+		"event_limit": 5,
+	})
+	if res.IsError || limOut.Card == nil {
+		t.Fatalf("limited query failed: %+v", res)
+	}
+	if len(limOut.Card.Events) != 5 {
+		t.Fatalf("expected 5 events, got %d", len(limOut.Card.Events))
+	}
+	if limOut.TotalEvents == nil || *limOut.TotalEvents != totalEvents {
+		t.Fatalf("expected TotalEvents=%d, got %v", totalEvents, limOut.TotalEvents)
+	}
+	wantOmitted := totalEvents - 5
+	if limOut.OmittedEvents == nil || *limOut.OmittedEvents != wantOmitted {
+		t.Fatalf("expected OmittedEvents=%d, got %v", wantOmitted, limOut.OmittedEvents)
+	}
+	if limOut.Card.Events[0].Body != "POLL_EVENT_10" || limOut.Card.Events[4].Body != "POLL_EVENT_14" {
+		t.Fatalf("expected latest 5 events (POLL_EVENT_10..POLL_EVENT_14), got first=%q last=%q",
+			limOut.Card.Events[0].Body, limOut.Card.Events[4].Body)
+	}
+	limText := resultText(t, res)
+	wantNote := fmt.Sprintf("Showing most recent 5 of %d events (%d omitted):", totalEvents, wantOmitted)
+	if !strings.Contains(limText, wantNote) {
+		t.Fatalf("expected omitted-count note %q in text:\n%s", wantNote, limText)
+	}
+	if strings.Contains(limText, "FIRST_ATTACHMENT_EVENT") {
+		t.Fatalf("expected older event body to be omitted from text:\n%s", limText)
+	}
+	if !strings.Contains(limText, "blob_path: "+eventBlobPath) {
+		t.Fatalf("expected earlier event attachment blob_path to remain visible in Media section:\n%s", limText)
+	}
+
+	// 3. event_limit larger than total events returns all events with no omitted note.
+	res, highLimOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{
+		"view":        "card",
+		"card_id":     created.ID,
+		"event_limit": 100,
+	})
+	if res.IsError || highLimOut.Card == nil {
+		t.Fatalf("high event_limit query failed: %+v", res)
+	}
+	if len(highLimOut.Card.Events) != totalEvents {
+		t.Fatalf("expected all %d events, got %d", totalEvents, len(highLimOut.Card.Events))
+	}
+	if highLimOut.TotalEvents != nil || highLimOut.OmittedEvents != nil {
+		t.Fatalf("expected nil TotalEvents/OmittedEvents when event_limit >= total, got %v/%v", highLimOut.TotalEvents, highLimOut.OmittedEvents)
+	}
+	if strings.Contains(resultText(t, res), "omitted):") {
+		t.Fatalf("did not expect omitted note when all events returned:\n%s", resultText(t, res))
+	}
+
+	// 4. Negative event_limit returns a tool error.
+	res, _ = callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{
+		"view":        "card",
+		"card_id":     created.ID,
+		"event_limit": -1,
+	})
+	if !res.IsError {
+		t.Fatal("expected error for negative event_limit")
+	}
+
+	// 5. Missing local blob file omits blob_path cleanly in both JSON and formatted text.
+	if err := os.Remove(cardBlobPath); err != nil {
+		t.Fatalf("remove card blob file: %v", err)
+	}
+	res, missingOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{
+		"view":        "card",
+		"card_id":     created.ID,
+		"event_limit": 5,
+	})
+	if res.IsError || missingOut.Card == nil {
+		t.Fatalf("query with missing blob failed: %+v", res)
+	}
+	if missingOut.Card.Media[0].BlobPath != "" {
+		t.Fatalf("expected empty blob_path when file is absent on disk, got %q", missingOut.Card.Media[0].BlobPath)
+	}
+	rawJSON, err := json.Marshal(missingOut.Card.Media[0])
+	if err != nil {
+		t.Fatalf("marshal MediaRef: %v", err)
+	}
+	if strings.Contains(string(rawJSON), "blob_path") {
+		t.Fatalf("expected blob_path key omitted from JSON when absent, got %s", rawJSON)
+	}
+	missingText := resultText(t, res)
+	if strings.Contains(missingText, cardBlobPath) {
+		t.Fatalf("expected missing blob_path omitted from formatted text:\n%s", missingText)
+	}
+}

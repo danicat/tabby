@@ -76,3 +76,9 @@ type Repository interface {
 
 	DiscoverWorkspaces(ctx context.Context) ([]domain.DiscoveredWorkspace, error)
 }
+
+// LocalBlobPathResolver is an optional interface implemented by repositories
+// backed by a local filesystem blob directory.
+type LocalBlobPathResolver interface {
+	LocalBlobPath(blobID string) (string, bool)
+}
