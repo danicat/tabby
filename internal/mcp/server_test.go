@@ -2219,3 +2219,225 @@ func TestConfigGCBlobs(t *testing.T) {
 		t.Fatalf("expected orphan blob deleted")
 	}
 }
+
+func TestRetryRunEscalatedQARoutesToRejectToAndKeepsBlockedInPlace(t *testing.T) {
+	h := newTestHarness(t)
+	sess := connectClient(t, h.srv, true, nil)
+
+	// Configure pipeline: backlog -> execute (auto) -> qa (auto, max_retries=2, reject_to=execute) -> done.
+	if _, err := h.repo.SaveBoard(t.Context(), domain.Board{
+		Columns: []domain.Column{
+			{ID: "backlog", Label: "Backlog", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "execute", Label: "Execute", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, MaxRetries: 3},
+			{ID: "qa", Label: "QA", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, MaxRetries: 2, RejectTo: "execute"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		},
+	}); err != nil {
+		t.Fatalf("SaveBoard: %v", err)
+	}
+
+	// Create 3 cards in QA:
+	// 1) retryLimitCard: hits max_retries via QA rejection -> default retry_run bounces to execute and resets bounces.
+	// 2) inPlaceOverrideCard: hits max_retries via QA rejection -> explicit column="qa" retries in place.
+	// 3) blockedCard: escalates due to Blocked (env/infra/credentials) -> default retry_run retries in place in qa.
+	makeQACard := func(title string) string {
+		r, out := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+			"action": "create", "title": title, "column": "qa", "author": "human",
+		})
+		if r.IsError || out.Card == nil {
+			t.Fatalf("create %s failed: %+v", title, r)
+		}
+		return out.Card.ID
+	}
+
+	retryLimitID := makeQACard("QA retry limit")
+	inPlaceID := makeQACard("QA explicit in-place retry")
+	blockedID := makeQACard("QA blocked env error")
+
+	escalateRetryLimit := func(cardID string) {
+		for range 2 {
+			if _, err := h.repo.AppendEvent(t.Context(), cardID, domain.Event{
+				Author: domain.AuthorAgent, Kind: "bounced", FromCol: "qa", ToCol: "execute", Body: "Tests failed",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := h.repo.AppendEvent(t.Context(), cardID, domain.Event{
+			Author: domain.AuthorAgent, Kind: "rejected", FromCol: "qa", Body: "Still failing lint",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.repo.AppendEvent(t.Context(), cardID, domain.Event{
+			Author: domain.AuthorAgent, Kind: "escalated", FromCol: "qa", Body: `Retry limit (2) reached on "QA": Still failing lint`,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	escalateRetryLimit(retryLimitID)
+	escalateRetryLimit(inPlaceID)
+	if _, err := h.repo.AppendEvent(t.Context(), blockedID, domain.Event{
+		Author: domain.AuthorAgent, Kind: "escalated", FromCol: "qa", Body: "Blocked: missing QA environment credentials",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify attention queue advertises retry_to_column only for retry-limit escalations.
+	res, boardOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{"view": "board"})
+	if res.IsError || boardOut.Attention == nil {
+		t.Fatalf("query board failed: %+v", res)
+	}
+	attnByCard := map[string]tabbymcp.AttentionItem{}
+	for _, it := range *boardOut.Attention {
+		if it.CardID != "" {
+			attnByCard[it.CardID] = it
+		}
+	}
+	if got := attnByCard[retryLimitID]; got.RetryToColumnID != "execute" || got.RetryToColumnLabel != "Execute" {
+		t.Fatalf("expected retryLimitCard attention to target execute, got %+v", got)
+	}
+	if got := attnByCard[blockedID]; got.RetryToColumnID != "" {
+		t.Fatalf("expected blockedCard attention to retry in place (no retry_to_column_id), got %+v", got)
+	}
+
+	// 1) Default retry_run on retryLimitCard (even as agent) bounces back to execute and resets bounces to 0.
+	res, retried := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "retry_run", "card_id": retryLimitID,
+	})
+	if res.IsError || retried.Card == nil {
+		t.Fatalf("retry_run retryLimitCard failed: %+v", res)
+	}
+	if retried.Card.Column != "execute" || retried.Card.Escalated || retried.Card.Bounces != 0 {
+		t.Fatalf("expected retryLimitCard in execute with 0 bounces and not escalated, got %+v", retried.Card)
+	}
+
+	// 2) Explicit column="qa" on inPlaceID retries in place without bouncing to execute.
+	res, inPlace := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "retry_run", "card_id": inPlaceID, "column": "qa", "author": "human",
+	})
+	if res.IsError || inPlace.Card == nil {
+		t.Fatalf("retry_run inPlaceID failed: %+v", res)
+	}
+	if inPlace.Card.Column != "qa" || inPlace.Card.Escalated || inPlace.Card.Bounces != 0 {
+		t.Fatalf("expected inPlaceID to remain in qa with 0 bounces and not escalated, got %+v", inPlace.Card)
+	}
+
+	// 3) Default retry_run on blockedCard retries in place in qa without bouncing to execute.
+	res, unblocked := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "retry_run", "card_id": blockedID, "author": "human",
+	})
+	if res.IsError || unblocked.Card == nil {
+		t.Fatalf("retry_run blockedCard failed: %+v", res)
+	}
+	if unblocked.Card.Column != "qa" || unblocked.Card.Escalated {
+		t.Fatalf("expected blockedCard to retry in place in qa, got %+v", unblocked.Card)
+	}
+}
+
+func TestRetryRunRejectsArbitraryTargetColumns(t *testing.T) {
+	h := newTestHarness(t)
+	sess := connectClient(t, h.srv, true, nil)
+
+	if _, err := h.repo.SaveBoard(t.Context(), domain.Board{
+		Columns: []domain.Column{
+			{ID: "backlog", Label: "Backlog", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "execute", Label: "Execute", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, MaxRetries: 3},
+			{ID: "qa", Label: "QA", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, MaxRetries: 2, RejectTo: "execute"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true, RequiresApproval: true},
+		},
+	}); err != nil {
+		t.Fatalf("SaveBoard: %v", err)
+	}
+
+	// Card 1: retry-limit escalated in QA (allowed targets: "qa" or "execute" only).
+	r, escOut := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "create", "title": "Escalated QA card", "column": "qa", "author": "human",
+	})
+	if r.IsError || escOut.Card == nil {
+		t.Fatalf("create escalated card failed: %+v", r)
+	}
+	escID := escOut.Card.ID
+	for range 2 {
+		if _, err := h.repo.AppendEvent(t.Context(), escID, domain.Event{
+			Author: domain.AuthorAgent, Kind: "bounced", FromCol: "qa", ToCol: "execute", Body: "Tests failed",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.repo.AppendEvent(t.Context(), escID, domain.Event{
+		Author: domain.AuthorAgent, Kind: "rejected", FromCol: "qa", Body: "Still failing",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.repo.AppendEvent(t.Context(), escID, domain.Event{
+		Author: domain.AuthorAgent, Kind: "escalated", FromCol: "qa", Body: `Retry limit (2) reached on "QA": Still failing`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Attempting to jump to approval-gated "done" or "backlog" via retry_run must fail and point to "move".
+	for _, badCol := range []string{"done", "backlog", "nonexistent"} {
+		res, _ := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+			"action": "retry_run", "card_id": escID, "column": badCol,
+		})
+		if !res.IsError {
+			t.Fatalf("expected retry_run to %q to fail, got success", badCol)
+		}
+		if msg := resultText(t, res); !strings.Contains(msg, "move") {
+			t.Fatalf("expected error for target %q to point callers to move, got %q", badCol, msg)
+		}
+	}
+	stillEsc, err := h.repo.GetCard(t.Context(), escID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillEsc.Column != "qa" || !stillEsc.Escalated {
+		t.Fatalf("expected failed retry_run calls to leave card untouched in qa, got %+v", stillEsc)
+	}
+
+	// Explicit column="execute" (the EscalatedRetryTarget) succeeds.
+	res, movedOut := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "retry_run", "card_id": escID, "column": "execute",
+	})
+	if res.IsError || movedOut.Card == nil || movedOut.Card.Column != "execute" || movedOut.Card.Bounces != 0 {
+		t.Fatalf("expected explicit retry_run to execute to succeed, got res=%+v card=%+v", res, movedOut.Card)
+	}
+
+	// Card 2: non-escalated card with an active lease must not be moved or have its lease stopped by invalid retry_run.
+	r, activeOut := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "create", "title": "Leased QA card", "column": "qa", "author": "human",
+	})
+	if r.IsError || activeOut.Card == nil {
+		t.Fatalf("create leased card failed: %+v", r)
+	}
+	activeID := activeOut.Card.ID
+	now := time.Now().UTC()
+	if _, err := h.repo.ClaimCard(t.Context(), activeID, domain.RunLease{
+		RunID:     "run-lease-check",
+		ColumnID:  "qa",
+		Backend:   "stub",
+		ClaimedAt: now,
+		ExpiresAt: now.Add(5 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, badCol := range []string{"execute", "done"} {
+		res, _ := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+			"action": "retry_run", "card_id": activeID, "column": badCol,
+		})
+		if !res.IsError {
+			t.Fatalf("expected retry_run on leased non-escalated card to %q to fail", badCol)
+		}
+		if msg := resultText(t, res); !strings.Contains(msg, "move") {
+			t.Fatalf("expected error for target %q to point callers to move, got %q", badCol, msg)
+		}
+	}
+	stillActive, err := h.repo.GetCard(t.Context(), activeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillActive.Column != "qa" || stillActive.ActiveRun == nil || stillActive.ActiveRun.RunID != "run-lease-check" {
+		t.Fatalf("expected rejected retry_run to preserve column and active lease, got %+v", stillActive)
+	}
+}

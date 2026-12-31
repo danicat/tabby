@@ -130,6 +130,21 @@ function AppRoot(): JSX.Element {
     return { column: col, index: idx, cardCount: count };
   }, [editingColumnId, tabby.board, tabby.cards]);
 
+  const selectedRetryTarget = useMemo(() => {
+    if (!tabby.selectedCardId) return null;
+    const item = tabby.attention.find(
+      (a) =>
+        a.kind === 'escalated' &&
+        a.card_id === tabby.selectedCardId &&
+        Boolean(a.retry_to_column_id),
+    );
+    if (!item?.retry_to_column_id) return null;
+    return {
+      id: item.retry_to_column_id,
+      label: item.retry_to_column_label || item.retry_to_column_id,
+    };
+  }, [tabby.selectedCardId, tabby.attention]);
+
   if (tabby.phase === 'standalone') {
     return (
       <main class="kit-app tabby-standalone">
@@ -411,6 +426,7 @@ function AppRoot(): JSX.Element {
               card={tabby.selectedCard}
               loading={tabby.cardLoading}
               liveRun={tabby.activeLiveRun}
+              retryTarget={selectedRetryTarget}
               selectedTag={tabby.selectedTag}
               onSelectCard={tabby.setSelectedCardId}
               onTagClick={tabby.handleTagClick}

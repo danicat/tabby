@@ -318,12 +318,63 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 		if err != nil {
 			return toolErr[CardOutput](err)
 		}
+		board, err := s.repo.GetBoard(ctx)
+		if err != nil {
+			return toolErr[CardOutput](err)
+		}
+		escalatedTarget := domain.EscalatedRetryTarget(board, card)
+		targetColID := strings.TrimSpace(in.Column)
+		if targetColID == "" {
+			if escalatedTarget != nil {
+				targetColID = escalatedTarget.ID
+			}
+		} else if targetColID != card.Column && (escalatedTarget == nil || targetColID != escalatedTarget.ID) {
+			if escalatedTarget != nil {
+				return mcpui.ErrorResult(
+					"retry_run only allows %q (in-place) or %q (escalated reject_to); use action \"move\" to move card %s to %q.",
+					card.Column, escalatedTarget.ID, cardID, targetColID,
+				), CardOutput{}, nil
+			}
+			return mcpui.ErrorResult(
+				"retry_run only allows %q (in-place) for card %s; use action \"move\" to move it to %q.",
+				card.Column, cardID, targetColID,
+			), CardOutput{}, nil
+		}
 		if card.ActiveRun != nil {
 			if err := s.stopCardRun(ctx, cardID); err != nil {
 				return toolErr[CardOutput](err)
 			}
 		}
 		body := strings.TrimSpace(in.Reason)
+		if targetColID != "" && targetColID != card.Column {
+			if body == "" {
+				label := targetColID
+				if escalatedTarget != nil && escalatedTarget.Label != "" {
+					label = escalatedTarget.Label
+				}
+				body = fmt.Sprintf("Sent back to %s to apply fixes and reset retries.", label)
+			}
+			moved, err := s.repo.MoveCards(ctx, domain.MoveCards{
+				CardIDs:       []string{cardID},
+				ToColumn:      targetColID,
+				Author:        author,
+				Reason:        body,
+				Approved:      true,
+				OverrideLease: true,
+				ResetBounces:  true,
+			})
+			if err != nil {
+				return toolErr[CardOutput](err)
+			}
+			refreshed := moved[0]
+			rev, _ := s.repo.Revision(ctx)
+			s.notifyBoardChanged(ctx, cardID)
+			sum := cardSummary(refreshed)
+			return mcpui.StructuredResult(
+				fmt.Sprintf("Sent card %s back to %q and reset retries.", cardID, refreshed.Column),
+				CardOutput{OK: true, Revision: rev, Card: &sum},
+			)
+		}
 		if body == "" {
 			body = "Retry requested."
 		}

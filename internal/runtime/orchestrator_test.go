@@ -1719,3 +1719,92 @@ func TestOrchestratorStartupSweepsOrphanBlobs(t *testing.T) {
 		t.Fatalf("expected fresh in-flight blob preserved by grace window on startup: %v", err)
 	}
 }
+
+func TestEscalatedQARetryRoutesToExecuteBeforeRerunningQA(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	st := newTestStore(t)
+	repo := initGitRepo(t)
+	saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+		{ID: "backlog", Label: "Backlog", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+		{ID: "execute", Label: "Execute", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, MaxRetries: 3},
+		{ID: "qa", Label: "QA", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, MaxRetries: 1, RejectTo: "execute"},
+		{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+	})
+
+	card, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "fix qa retry routing",
+		Column:      "qa",
+		Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var postEscalationRuns []string
+	var escalatedPhase atomic.Bool
+	var fixedByExecute atomic.Bool
+
+	fb := newFakeBackend(func(_ context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+		if escalatedPhase.Load() {
+			mu.Lock()
+			postEscalationRuns = append(postEscalationRuns, spec.ColumnID)
+			mu.Unlock()
+		}
+		if spec.ColumnID == "execute" {
+			if escalatedPhase.Load() {
+				fixedByExecute.Store(true)
+			}
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Applied fixes."}}
+		}
+		// QA rejects until execute runs after the retry-limit escalation.
+		if fixedByExecute.Load() {
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "All checks pass."}}
+		}
+		return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictReject, Summary: "Lint error remains."}}
+	})
+
+	orch, _ := runtime.New(runtime.Config{Repo: st, Backend: fb, TickInterval: 20 * time.Millisecond})
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	// QA rejects -> bounces to execute (bounce 1) -> execute advances -> QA rejects again -> hits max_retries=1 and escalates.
+	waitFor(t, 4*time.Second, func() bool {
+		c, _ := st.GetCard(ctx, card.ID)
+		b, _ := st.GetBoard(ctx)
+		target := domain.EscalatedRetryTarget(b, c)
+		return c.Column == "qa" && target != nil && target.ID == "execute"
+	}, "card escalates in QA at retry limit")
+
+	// Simulate clicking "Send back to Execute" (MoveCards to reject_to with ResetBounces: true).
+	escalatedPhase.Store(true)
+	if _, err := st.MoveCards(ctx, domain.MoveCards{
+		CardIDs:       []string{card.ID},
+		ToColumn:      "execute",
+		Author:        domain.AuthorHuman,
+		Reason:        "Sent back to Execute to apply fixes and reset retries.",
+		Approved:      true,
+		OverrideLease: true,
+		ResetBounces:  true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	orch.Notify()
+
+	waitFor(t, 4*time.Second, func() bool {
+		c, _ := st.GetCard(ctx, card.ID)
+		return c.Column == "done" && !c.Escalated && c.Bounces == 0
+	}, "card fixed in execute, verified in qa, and advanced to done")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(postEscalationRuns) != 2 || postEscalationRuns[0] != "execute" || postEscalationRuns[1] != "qa" {
+		t.Fatalf("expected post-escalation run order [execute qa], got %v", postEscalationRuns)
+	}
+}

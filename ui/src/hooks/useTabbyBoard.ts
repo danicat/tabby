@@ -562,12 +562,24 @@ export function useTabbyBoard({
     return handleMoveCards([card.id], target, { reason });
   };
 
-  const handleRetryCard = async (cardId: string) => {
+  const handleRetryCard = async (cardId: string, targetColumnId?: string) => {
     const client = clientRef.current;
     if (!client) return;
+    const prevColId = cards.find((c) => c.id === cardId)?.column;
     try {
-      await client.mutateCard({ action: 'retry_run', card_id: cardId, author: 'human' });
-      notify('success', `Queued ${cardId} to run again.`);
+      const res = await client.mutateCard({
+        action: 'retry_run',
+        card_id: cardId,
+        column: targetColumnId,
+        author: 'human',
+      });
+      const destColId = res.card?.column;
+      if (destColId && prevColId && destColId !== prevColId) {
+        const destLabel = board?.columns.find((c) => c.id === destColId)?.label ?? destColId;
+        notify('success', `Sent ${cardId} back to ${destLabel}.`);
+      } else {
+        notify('success', `Queued ${cardId} to run again.`);
+      }
       await refreshBoard();
     } catch (err) {
       notify('danger', err instanceof Error ? err.message : 'Could not retry this card.');

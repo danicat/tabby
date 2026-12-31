@@ -54,13 +54,15 @@ type Config struct {
 
 // AttentionItem describes one actionable item waiting on human review or recovery.
 type AttentionItem struct {
-	Kind      string    `json:"kind"`
-	CardID    string    `json:"card_id,omitempty"`
-	ColumnID  string    `json:"column_id,omitempty"`
-	Title     string    `json:"title"`
-	Detail    string    `json:"detail"`
-	DiffStat  string    `json:"diff_stat,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Kind               string    `json:"kind"`
+	CardID             string    `json:"card_id,omitempty"`
+	ColumnID           string    `json:"column_id,omitempty"`
+	RetryToColumnID    string    `json:"retry_to_column_id,omitempty"`
+	RetryToColumnLabel string    `json:"retry_to_column_label,omitempty"`
+	Title              string    `json:"title"`
+	Detail             string    `json:"detail"`
+	DiffStat           string    `json:"diff_stat,omitempty"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 type OpenTabbyInput struct {
@@ -282,7 +284,7 @@ type CardInput struct {
 	Tags           *[]string           `json:"tags,omitempty" jsonschema:"Tag names attached to the card (for example bug, no-code, or project:demo). Optional for create and update."`
 	DependsOn      *[]string           `json:"depends_on,omitempty" jsonschema:"Optional list of prerequisite card IDs (for example [\"T-0001\"]) that must reach a marks_done column or be archived as completed before automatic columns run this card."`
 	Paired         *bool               `json:"paired,omitempty" jsonschema:"Flag card for interactive human-agent pairing (true) so automatic columns skip it instead of running a cold worker."`
-	Column         string              `json:"column,omitempty" jsonschema:"Column ID. Optional target for create (defaults to first column) and unarchive (defaults to previous column); required for move, reorder, archive_column, and clear_column (marks_done columns only)."`
+	Column         string              `json:"column,omitempty" jsonschema:"Column ID. Optional target for create (defaults to first column), unarchive (defaults to previous column), and retry_run (defaults to reject_to on retry-limit escalations or current column otherwise); required for move, reorder, archive_column, and clear_column (marks_done columns only)."`
 	Position      int           `json:"position,omitempty" jsonschema:"Optional zero-based insert position in the target column for create or move."`
 	Reason        string        `json:"reason,omitempty" jsonschema:"Optional plain-English explanation recorded on move, archive, or retry_run events."`
 	Outcome       string        `json:"outcome,omitempty" jsonschema:"Archive outcome for action archive: completed or aborted (defaults to completed for marks_done columns and aborted otherwise)."`

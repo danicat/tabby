@@ -15,7 +15,7 @@
  */
 
 import type { JSX } from 'preact';
-import { IconArrowRight, IconClose, IconRefresh, IconStop } from '../../icons';
+import { IconArrowRight, IconClose, IconRefresh, IconRestore, IconStop } from '../../icons';
 import { renderTagPill } from '../../tags';
 import {
   workspaceBasename,
@@ -76,7 +76,7 @@ interface InFlightListProps {
   onResetStage: () => void;
   onSelectCard: (cardId: string) => void;
   onMoveCard: (cardId: string, targetColumn: Column) => Promise<void>;
-  onRetryCard: (cardId: string) => Promise<void>;
+  onRetryCard: (cardId: string, targetColumnId?: string) => Promise<void>;
   onCancelRun: (cardId: string) => Promise<void>;
   onWorkspaceClick: (workspace: string) => void;
   onTagClick: (tag: string) => void;
@@ -217,15 +217,23 @@ export function InFlightList({
                       <button
                         type="button"
                         class="tabby-inflight-icon-btn"
-                        aria-label={`Retry ${card.id}`}
-                        data-kit-tooltip="Retry stage"
+                        aria-label={
+                          attn?.retry_to_column_id
+                            ? `Send ${card.id} back to ${attn.retry_to_column_label || attn.retry_to_column_id}`
+                            : `Retry ${card.id}`
+                        }
+                        data-kit-tooltip={
+                          attn?.retry_to_column_id
+                            ? `Send back to ${attn.retry_to_column_label || attn.retry_to_column_id}`
+                            : 'Retry stage'
+                        }
                         disabled={cardBusy}
                         onClick={(e) => {
                           e.stopPropagation();
                           void onAction(retryKey, () => onRetryCard(card.id));
                         }}
                       >
-                        <IconRefresh size={12} />
+                        {attn?.retry_to_column_id ? <IconRestore size={12} /> : <IconRefresh size={12} />}
                       </button>
                     ) : nextCol ? (
                       <button

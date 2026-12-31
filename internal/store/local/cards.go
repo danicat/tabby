@@ -501,7 +501,7 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 			c := &loaded[i]
 			fromCol, fromIdx, fromDef := c.Column, b.ColumnIndex(c.Column), b.FindColumn(c.Column)
 			kind := "moved"
-			if fromCol != target.ID && author == domain.AuthorAgent && (fromIdx > toIdx || (fromDef != nil && fromDef.RejectTo == target.ID)) {
+			if !in.ResetBounces && fromCol != target.ID && author == domain.AuthorAgent && (fromIdx > toIdx || (fromDef != nil && fromDef.RejectTo == target.ID)) {
 				kind = "bounced"
 			}
 			if _, _, err := store.PrepareEventLine(domain.Event{
@@ -534,7 +534,7 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 				c.Events = append(c.Events, ev)
 			}
 			kind := "moved"
-			if fromCol != target.ID && author == domain.AuthorAgent && (fromIdx > toIdx || (fromDef != nil && fromDef.RejectTo == target.ID)) {
+			if !in.ResetBounces && fromCol != target.ID && author == domain.AuthorAgent && (fromIdx > toIdx || (fromDef != nil && fromDef.RejectTo == target.ID)) {
 				kind = "bounced"
 			}
 			if err := s.writeCardAndEvent(c, domain.Event{

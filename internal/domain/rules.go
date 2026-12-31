@@ -383,6 +383,58 @@ func ShouldEscalate(col Column, events []Event) bool {
 	return col.MaxRetries > 0 && ComputeBounceCounts(events)[col.ID] >= col.MaxRetries
 }
 
+// EscalatedRetryTarget returns the reject_to column for card c when it is
+// currently escalated in an automatic column due to hitting max_retries on
+// stage rejections. It fails closed for non-rejection escalations (blocked,
+// approval, workspace, environment, or unknown reasons) and ignores missing or
+// self-referential reject_to targets.
+func EscalatedRetryTarget(board Board, c Card) *Column {
+	col := board.FindColumn(c.Column)
+	if col == nil || col.Mode != ColumnModeAutomatic || col.RejectTo == "" || col.RejectTo == col.ID {
+		return nil
+	}
+	if !ShouldEscalate(*col, c.Events) {
+		return nil
+	}
+	kind, reason, _ := CardStageStatus(c, col.ID)
+	if kind != "escalated" {
+		return nil
+	}
+	if !isRetryLimitEscalation(*col, c.Events, reason) {
+		return nil
+	}
+	return board.FindColumn(col.RejectTo)
+}
+
+func isRetryLimitEscalation(col Column, events []Event, reason string) bool {
+	seenEscalated := false
+	for _, ev := range slices.Backward(events) {
+		if !seenEscalated {
+			if ev.Kind == "escalated" && (ev.FromCol == "" || ev.FromCol == col.ID) {
+				seenEscalated = true
+			}
+			continue
+		}
+		switch ev.Kind {
+		case "rejected":
+			if ev.FromCol == "" || ev.FromCol == col.ID {
+				return true
+			}
+		case "claimed", "moved", "bounced", "bounces_reset", "env_error":
+			return isRetryLimitReason(reason)
+		case "updated", "commented":
+			if ev.Author == AuthorHuman {
+				return isRetryLimitReason(reason)
+			}
+		}
+	}
+	return isRetryLimitReason(reason)
+}
+
+func isRetryLimitReason(reason string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(reason)), "retry limit")
+}
+
 // CardStageStatus returns the latest terminal stage status ("escalated" or "completed")
 // for card c in colID, cleared by any subsequent move, bounces_reset, or human edit/comment.
 func CardStageStatus(c Card, colID string) (kind, reason string, ts time.Time) {

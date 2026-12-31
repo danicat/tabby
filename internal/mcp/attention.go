@@ -193,13 +193,20 @@ func computeAttention(board domain.Board, cards []domain.Card) []AttentionItem {
 			if ts.IsZero() {
 				ts = c.UpdatedAt
 			}
+			var retryToID, retryToLabel string
+			if target := domain.EscalatedRetryTarget(board, c); target != nil {
+				retryToID = target.ID
+				retryToLabel = target.Label
+			}
 			items = append(items, AttentionItem{
-				Kind:      "escalated",
-				CardID:    c.ID,
-				ColumnID:  c.Column,
-				Title:     c.Title,
-				Detail:    reason,
-				UpdatedAt: ts,
+				Kind:               "escalated",
+				CardID:             c.ID,
+				ColumnID:           c.Column,
+				RetryToColumnID:    retryToID,
+				RetryToColumnLabel: retryToLabel,
+				Title:              c.Title,
+				Detail:             reason,
+				UpdatedAt:          ts,
 			})
 			continue
 		}

@@ -23,6 +23,7 @@ import {
   IconPaperclip,
   IconPlay,
   IconRefresh,
+  IconRestore,
 } from '../../icons';
 import { renderMarkdown } from '../../markdown';
 import type { AttentionItem, CardSummary, ColumnState } from '../../types';
@@ -35,7 +36,7 @@ interface AttentionQueueProps {
   onSelectCard: (cardId: string) => void;
   onApproveCard: (card: CardSummary) => Promise<void>;
   onRejectCard: (card: CardSummary, reason: string) => Promise<void>;
-  onRetryCard: (cardId: string) => Promise<void>;
+  onRetryCard: (cardId: string, targetColumnId?: string) => Promise<void>;
   onSetColumnState: (columnId: string, state: ColumnState) => void;
 }
 
@@ -195,18 +196,47 @@ export function AttentionQueue({
                   )}
 
                   {item.kind === 'escalated' && item.card_id && (
-                    <button
-                      type="button"
-                      class="kit-btn kit-btn-primary tabby-sm-btn"
-                      disabled={isBusy}
-                      data-kit-tooltip="Reset retry count and run stage again"
-                      onClick={() =>
-                        void onAction(itemKey, () => onRetryCard(item.card_id!))
-                      }
-                    >
-                      <IconRefresh size={14} />
-                      <span>Retry</span>
-                    </button>
+                    item.retry_to_column_id ? (
+                      <>
+                        <button
+                          type="button"
+                          class="kit-btn kit-btn-primary tabby-sm-btn"
+                          disabled={isBusy}
+                          data-kit-tooltip={`Reset retries and send back to ${item.retry_to_column_label || item.retry_to_column_id}`}
+                          onClick={() =>
+                            void onAction(itemKey, () => onRetryCard(item.card_id!))
+                          }
+                        >
+                          <IconRestore size={14} />
+                          <span>Send back to {item.retry_to_column_label || item.retry_to_column_id}</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="kit-btn tabby-sm-btn"
+                          disabled={isBusy}
+                          data-kit-tooltip="Reset retries and run this stage again"
+                          onClick={() =>
+                            void onAction(itemKey, () => onRetryCard(item.card_id!, item.column_id))
+                          }
+                        >
+                          <IconRefresh size={14} />
+                          <span>Retry here</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        class="kit-btn kit-btn-primary tabby-sm-btn"
+                        disabled={isBusy}
+                        data-kit-tooltip="Reset retry count and run stage again"
+                        onClick={() =>
+                          void onAction(itemKey, () => onRetryCard(item.card_id!))
+                        }
+                      >
+                        <IconRefresh size={14} />
+                        <span>Retry</span>
+                      </button>
+                    )
                   )}
 
                   {item.kind === 'paused_column' && item.column_id && (

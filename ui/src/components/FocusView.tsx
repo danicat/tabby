@@ -46,7 +46,7 @@ interface FocusViewProps {
   onTagClick: (tag: string) => void;
   onApproveCard: (card: CardSummary) => Promise<void>;
   onRejectCard: (card: CardSummary, reason: string) => Promise<void>;
-  onRetryCard: (cardId: string) => Promise<void>;
+  onRetryCard: (cardId: string, targetColumnId?: string) => Promise<void>;
   onCancelRun: (cardId: string) => Promise<void>;
   onFetchRunDetail: (cardId: string, runId?: string) => Promise<QueryRunsPayload>;
   onSetColumnState: (columnId: string, state: ColumnState) => void;

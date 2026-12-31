@@ -82,6 +82,7 @@ interface CardDrawerProps {
   card: Card | null;
   loading: boolean;
   liveRun: LiveRun | null;
+  retryTarget: { id: string; label: string } | null;
   selectedTag: string;
   onSelectCard: (cardId: string) => void;
   onTagClick: (tag: string) => void;
@@ -221,6 +222,7 @@ export function CardDrawer({
   card,
   loading,
   liveRun,
+  retryTarget,
   selectedTag,
   onSelectCard,
   onTagClick,
@@ -500,10 +502,11 @@ export function CardDrawer({
     tone: 'info' | 'success',
     okMsg: string,
     errMsg: string,
+    column?: string,
   ) => {
     if (!card) return;
     try {
-      await client.mutateCard({ action, card_id: card.id, author: 'human' });
+      await client.mutateCard({ action, card_id: card.id, column, author: 'human' });
       onNotify(tone, okMsg);
       await Promise.all([onReloadCard(card.id), onRefreshBoard()]);
     } catch (err) {
@@ -901,16 +904,37 @@ export function CardDrawer({
 
               {!isRunning && (
                 <div class="tabby-run-controls-row">
+                  {currentCol?.mode === 'automatic' && card.escalated && retryTarget && (
+                    <button
+                      type="button"
+                      class="kit-btn kit-btn-primary tabby-sm-btn"
+                      data-kit-tooltip={`Reset retries and send back to ${retryTarget.label}`}
+                      onClick={() =>
+                        void runStageAction(
+                          'retry_run',
+                          'success',
+                          `Sent ${card.id} back to ${retryTarget.label}.`,
+                          'Could not send the card back.',
+                          retryTarget.id,
+                        )
+                      }
+                    >
+                      <IconRestore size={13} />
+                      <span>Send back to {retryTarget.label}</span>
+                    </button>
+                  )}
                   {currentCol?.mode === 'automatic' && (
                     <button
                       type="button"
                       class="kit-btn tabby-sm-btn"
+                      data-kit-tooltip="Reset retries and run this stage again"
                       onClick={() =>
                         void runStageAction(
                           'retry_run',
                           'success',
                           `Queued ${card.id} to run again.`,
                           'Could not retry the stage.',
+                          card.column,
                         )
                       }
                     >

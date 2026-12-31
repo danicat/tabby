@@ -227,6 +227,8 @@ export interface AttentionItem {
   kind: AttentionKind;
   card_id?: string;
   column_id?: string;
+  retry_to_column_id?: string;
+  retry_to_column_label?: string;
   title: string;
   detail: string;
   diff_stat?: string;

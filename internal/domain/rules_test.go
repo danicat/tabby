@@ -85,6 +85,149 @@ func TestHydrateCardBouncesAndEscalation(t *testing.T) {
 	}
 }
 
+func TestEscalatedRetryTarget(t *testing.T) {
+	now := time.Now().UTC()
+	board := domain.Board{
+		Columns: []domain.Column{
+			{ID: "execute", Label: "Execute", Mode: domain.ColumnModeAutomatic, MaxRetries: 3},
+			{ID: "qa", Label: "QA", Mode: domain.ColumnModeAutomatic, MaxRetries: 2, RejectTo: "execute"},
+		},
+	}
+
+	t.Run("rejected_at_retry_limit", func(t *testing.T) {
+		c := domain.Card{
+			ID:     "T-0440",
+			Column: "qa",
+			Events: []domain.Event{
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now},
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now.Add(time.Second)},
+				{Kind: "claimed", Author: domain.AuthorAgent, ToCol: "qa", Timestamp: now.Add(2 * time.Second)},
+				{Kind: "rejected", Author: domain.AuthorAgent, FromCol: "qa", Body: "Lint failed", Timestamp: now.Add(3 * time.Second)},
+				{Kind: "escalated", Author: domain.AuthorAgent, FromCol: "qa", Body: `Retry limit (2) reached on "QA": Lint failed`, Timestamp: now.Add(4 * time.Second)},
+			},
+		}
+		domain.HydrateCard(&c)
+		target := domain.EscalatedRetryTarget(board, c)
+		if target == nil || target.ID != "execute" {
+			t.Fatalf("expected EscalatedRetryTarget=execute for rejected card at max_retries, got %+v", target)
+		}
+	})
+
+	t.Run("positive_retry_limit_prefix_without_rejected_event", func(t *testing.T) {
+		c := domain.Card{
+			ID:     "T-0440B",
+			Column: "qa",
+			Events: []domain.Event{
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now},
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now.Add(time.Second)},
+				{Kind: "claimed", Author: domain.AuthorAgent, ToCol: "qa", Timestamp: now.Add(2 * time.Second)},
+				{Kind: "escalated", Author: domain.AuthorAgent, FromCol: "qa", Body: `Retry limit (2) reached on "QA": Lint failed`, Timestamp: now.Add(3 * time.Second)},
+			},
+		}
+		domain.HydrateCard(&c)
+		target := domain.EscalatedRetryTarget(board, c)
+		if target == nil || target.ID != "execute" {
+			t.Fatalf("expected EscalatedRetryTarget=execute for retry limit prefix, got %+v", target)
+		}
+	})
+
+	t.Run("blocked_even_at_max_retries_stays_in_place", func(t *testing.T) {
+		c := domain.Card{
+			ID:     "T-0441",
+			Column: "qa",
+			Events: []domain.Event{
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now},
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now.Add(time.Second)},
+				{Kind: "claimed", Author: domain.AuthorAgent, ToCol: "qa", Timestamp: now.Add(2 * time.Second)},
+				{Kind: "escalated", Author: domain.AuthorAgent, FromCol: "qa", Body: "Blocked: missing API credentials", Timestamp: now.Add(3 * time.Second)},
+			},
+		}
+		domain.HydrateCard(&c)
+		if target := domain.EscalatedRetryTarget(board, c); target != nil {
+			t.Fatalf("expected nil target for blocked escalation, got %+v", target)
+		}
+	})
+
+	t.Run("unknown_or_non_retry_limit_escalation_fails_closed", func(t *testing.T) {
+		for _, body := range []string{
+			`Stage passed; explicit sign-off required to enter "Done": all green`,
+			`Workspace "/tmp/other" is outside workspace_roots`,
+			`Agent exited unexpectedly with signal 9`,
+			`Rate limit exceeded while running checks`,
+			``,
+		} {
+			c := domain.Card{
+				ID:     "T-0442",
+				Column: "qa",
+				Events: []domain.Event{
+					{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now},
+					{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now.Add(time.Second)},
+					{Kind: "claimed", Author: domain.AuthorAgent, ToCol: "qa", Timestamp: now.Add(2 * time.Second)},
+					{Kind: "escalated", Author: domain.AuthorAgent, FromCol: "qa", Body: body, Timestamp: now.Add(3 * time.Second)},
+				},
+			}
+			domain.HydrateCard(&c)
+			if target := domain.EscalatedRetryTarget(board, c); target != nil {
+				t.Fatalf("expected nil target (fail closed) for %q, got %+v", body, target)
+			}
+		}
+	})
+
+	t.Run("self_loop_reject_to_is_blocked", func(t *testing.T) {
+		selfLoopBoard := domain.Board{
+			Columns: []domain.Column{
+				{ID: "qa", Label: "QA", Mode: domain.ColumnModeAutomatic, MaxRetries: 2, RejectTo: "qa"},
+			},
+		}
+		c := domain.Card{
+			ID:     "T-0444",
+			Column: "qa",
+			Events: []domain.Event{
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "qa", Timestamp: now},
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "qa", Timestamp: now.Add(time.Second)},
+				{Kind: "rejected", Author: domain.AuthorAgent, FromCol: "qa", Body: "Lint failed", Timestamp: now.Add(2 * time.Second)},
+				{Kind: "escalated", Author: domain.AuthorAgent, FromCol: "qa", Body: `Retry limit (2) reached on "QA": Lint failed`, Timestamp: now.Add(3 * time.Second)},
+			},
+		}
+		domain.HydrateCard(&c)
+		if target := domain.EscalatedRetryTarget(selfLoopBoard, c); target != nil {
+			t.Fatalf("expected nil target for self-loop reject_to, got %+v", target)
+		}
+	})
+
+	t.Run("bounced_boundary_isolates_prior_rejection", func(t *testing.T) {
+		c := domain.Card{
+			ID:     "T-0445",
+			Column: "qa",
+			Events: []domain.Event{
+				{Kind: "rejected", Author: domain.AuthorAgent, FromCol: "qa", Body: "Lint failed", Timestamp: now},
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now.Add(time.Second)},
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now.Add(2 * time.Second)},
+				{Kind: "escalated", Author: domain.AuthorAgent, FromCol: "qa", Body: "Blocked: missing QA credentials", Timestamp: now.Add(3 * time.Second)},
+			},
+		}
+		domain.HydrateCard(&c)
+		if target := domain.EscalatedRetryTarget(board, c); target != nil {
+			t.Fatalf("expected nil target when bounced separates prior rejection from blocked escalation, got %+v", target)
+		}
+	})
+
+	t.Run("below_max_retries_or_cleared", func(t *testing.T) {
+		c := domain.Card{
+			ID:     "T-0443",
+			Column: "qa",
+			Events: []domain.Event{
+				{Kind: "bounced", Author: domain.AuthorAgent, FromCol: "qa", ToCol: "execute", Timestamp: now},
+				{Kind: "escalated", Author: domain.AuthorAgent, FromCol: "qa", Body: "Escalated early", Timestamp: now.Add(time.Second)},
+			},
+		}
+		domain.HydrateCard(&c)
+		if target := domain.EscalatedRetryTarget(board, c); target != nil {
+			t.Fatalf("expected nil target below max_retries, got %+v", target)
+		}
+	})
+}
+
 func TestBoardHelpersCheckboxesAndPaths(t *testing.T) {
 	b := domain.Board{
 		DefaultModel: "board-model",
