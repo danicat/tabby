@@ -46,6 +46,7 @@ You can also configure everything directly in the UI:
 | :--- | :--- |
 | `/tabby-onboarding` | Guided first-time setup for workspace roots, pipeline columns, workflows, tags, and your first card. |
 | `/tabby-pair` | Workflow-driven human-agent pairing for `Paired` cards that follows your board's real column workflows, verification checks, isolated subagent QA reviews, human shortcuts, and approval gates. |
+| `/tabby-plan` | Interactive sprint and backlog triage powered by `tabby_plan`: flags stale or overlapping cards, splits oversized ideas into sequenced `depends_on` cards, stages recommendations, and kicks off settled autonomous sprints straight into execution. |
 | `/tabby-retro` | Evidence-backed board retrospective that audits recent Done, Archive, bounced, and escalated cards (including QA showcase gaps, AI-to-UI parity misses, and false gate escalations) and proposes concrete workflow, column, and tag updates for your approval. |
 
 ---
