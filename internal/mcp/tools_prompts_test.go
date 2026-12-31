@@ -3,6 +3,7 @@
 package mcp_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/danicat/tabby/internal/domain"
@@ -191,5 +192,78 @@ func TestAttentionOnlyTriggersForAutoRunnerMoves(t *testing.T) {
 	}
 	if len(approvalIDs) != 1 || approvalIDs[0] != cAuto.ID {
 		t.Fatalf("expected only auto-runner move %s in approval attention, got %v", cAuto.ID, approvalIDs)
+	}
+}
+
+func TestSavePromptMissingPreviousCaseOnlyAndRemoveMediaAudit(t *testing.T) {
+	h := newTestHarness(t)
+	sess := connectClient(t, h.srv, true, nil)
+
+	// 1. Renaming a non-existent prompt with a case-only previous_name must fail with not found.
+	res, _ := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
+		"action":               "save_prompt",
+		"prompt_name":          "foo",
+		"prompt_previous_name": "Foo",
+		"prompt_body":          "Should not silently create.",
+	})
+	if !res.IsError {
+		t.Fatalf("expected not-found error when prompt_previous_name does not exist, got success")
+	}
+
+	// 2. remove_media requires approved: true for agent calls, reports exact removed count, and records media_removed event.
+	cRes, cOut := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action": "create",
+		"title":  "Card with attachment",
+	})
+	if cRes.IsError || cOut.Card == nil {
+		t.Fatalf("create card failed: %+v", cRes)
+	}
+	nRes, nOut := callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+		"card_id":      cOut.Card.ID,
+		"body":         "Attaching report",
+		"media_name":   "report.txt",
+		"media_base64": "aGVsbG8=",
+	})
+	if nRes.IsError || len(nOut.Event.Media) != 1 {
+		t.Fatalf("note with media failed: %+v", nRes)
+	}
+	blobID := nOut.Event.Media[0].BlobID
+
+	// Unapproved agent removal must be rejected.
+	rmUnapproved, _ := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action":         "remove_media",
+		"card_id":        cOut.Card.ID,
+		"media_blob_ids": []string{blobID},
+	})
+	if !rmUnapproved.IsError {
+		t.Fatalf("expected unapproved agent remove_media to fail")
+	}
+
+	// Approved removal passing 1 existing + 1 missing blob reports exactly 1 removed and logs media_removed.
+	rmApproved, _ := callToolJSON[tabbymcp.CardOutput](t, sess, "tabby_card", map[string]any{
+		"action":         "remove_media",
+		"card_id":        cOut.Card.ID,
+		"media_blob_ids": []string{blobID, "nonexistent.txt"},
+		"approved":       true,
+	})
+	if rmApproved.IsError {
+		t.Fatalf("approved remove_media failed: %+v", rmApproved)
+	}
+	if txt := resultText(t, rmApproved); !strings.Contains(txt, "Removed 1 attachment(s)") {
+		t.Fatalf("expected exact removed count 1 in response text, got %q", txt)
+	}
+	cardAfter, err := h.repo.GetCard(t.Context(), cOut.Card.ID)
+	if err != nil {
+		t.Fatalf("get card after remove_media failed: %v", err)
+	}
+	foundAudit := false
+	for _, ev := range cardAfter.Events {
+		if ev.Kind == "media_removed" && ev.Author == domain.AuthorAgent && strings.Contains(ev.Body, "report.txt") {
+			foundAudit = true
+			break
+		}
+	}
+	if !foundAudit {
+		t.Fatalf("expected media_removed audit event on card, got events: %+v", cardAfter.Events)
 	}
 }

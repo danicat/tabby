@@ -54,7 +54,7 @@ type Repository interface {
 	ArchiveColumn(ctx context.Context, colID string, author domain.Author) (int, error)
 	DeleteCard(ctx context.Context, cardID string) error
 	ClearColumn(ctx context.Context, colID string) (int, error)
-	RemoveCardMedia(ctx context.Context, cardID string, blobIDs []string, author domain.Author, overrideLease bool) (domain.Card, error)
+	RemoveCardMedia(ctx context.Context, cardID string, blobIDs []string, author domain.Author, overrideLease bool) (domain.Card, int, error)
 	AppendEvent(ctx context.Context, cardID string, ev domain.Event) (domain.Event, error)
 
 	ClaimCard(ctx context.Context, cardID string, lease domain.RunLease) (domain.Card, error)

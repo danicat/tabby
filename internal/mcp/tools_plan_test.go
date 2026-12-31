@@ -142,7 +142,7 @@ func TestTabbyPlanDefaultsTLDRAndValidation(t *testing.T) {
 	if rCustom.IsError || len(customOut.Columns) != 3 {
 		t.Fatalf("custom board plan failed: err=%v cols=%+v", rCustom.IsError, customOut.Columns)
 	}
-	if customOut.BacklogColumnID != "inbox" || customOut.ReadyColumnID != "build" {
-		t.Fatalf("custom planning columns = (%q, %q), want (inbox, build)", customOut.BacklogColumnID, customOut.ReadyColumnID)
+	if customOut.BacklogColumnID != "inbox" || customOut.ReadyColumnID != "inbox" {
+		t.Fatalf("custom planning columns = (%q, %q), want (inbox, inbox) without targeting automatic column", customOut.BacklogColumnID, customOut.ReadyColumnID)
 	}
 }

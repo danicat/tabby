@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -411,5 +413,93 @@ func TestWorkerMCPCreateBacklogCard(t *testing.T) {
 	}
 	if !c2.Paired || len(c2.DependsOn) != 1 || c2.DependsOn[0] != c1.ID {
 		t.Fatalf("c2 paired/depends_on mismatch: paired=%v depends_on=%v", c2.Paired, c2.DependsOn)
+	}
+}
+
+func TestWorkerMCPTaskCreateBacklogConcurrentCap(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	st := newTestStore(t)
+	ws := t.TempDir()
+	saveColumns(t, ctx, st, []string{filepath.Dir(ws)}, []domain.Column{
+		{ID: "backlog", Label: "Backlog", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+		{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, Prompt: "File follow-up cards."},
+		{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+	})
+
+	parent, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "Concurrent spike",
+		Description: "Burst backlog creation.",
+		Column:      "deploy",
+		Environment: &domain.Environment{Path: ws, Mode: domain.EnvModeFolder},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const attempts = 25
+	var succeeded atomic.Int32
+	fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "burst-worker", Version: "1.0.0"}, nil)
+		sess, err := client.Connect(runCtx, &sdkmcp.StreamableClientTransport{
+			Endpoint: spec.WorkerMCP.URL,
+			HTTPClient: &http.Client{
+				Transport: bearerRoundTripper{token: spec.WorkerMCP.BearerToken, base: http.DefaultTransport},
+			},
+		}, nil)
+		if err != nil {
+			return backend.RunResult{Err: err}
+		}
+		defer func() { _ = sess.Close() }()
+
+		var wg sync.WaitGroup
+		for i := range attempts {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				res, callErr := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+					Name: "task_create_backlog",
+					Arguments: map[string]any{
+						"title":       fmt.Sprintf("Follow-up %d", idx),
+						"description": "Concurrent cap test.",
+					},
+				})
+				if callErr == nil && res != nil && !res.IsError {
+					succeeded.Add(1)
+				}
+			}(i)
+		}
+		wg.Wait()
+
+		_, _ = sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_finish",
+			Arguments: map[string]any{"outcome": "advance", "summary": "Burst finished."},
+		})
+		return backend.RunResult{}
+	})
+
+	orch, err := runtime.New(runtime.Config{
+		Repo: st, Backend: fb,
+		LeaderLockPath: filepath.Join(t.TempDir(), "leader.lock"),
+		TickInterval:   20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor(t, 10*time.Second, func() bool {
+		c, err := st.GetCard(ctx, parent.ID)
+		return err == nil && c.Column == "done"
+	}, "parent card advances to done")
+
+	if got := succeeded.Load(); got != 20 {
+		t.Fatalf("concurrent task_create_backlog succeeded=%d, want strictly 20", got)
 	}
 }

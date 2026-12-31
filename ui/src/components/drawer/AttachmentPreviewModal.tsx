@@ -317,6 +317,13 @@ export function AttachmentPreviewModal({
 
   useEffect(() => {
     if (!group) return;
+    let lastNoticeAt = 0;
+    const notifyThrottled = (message: string) => {
+      const now = Date.now();
+      if (now - lastNoticeAt < 2000) return;
+      lastNoticeAt = now;
+      onNotify('info', message);
+    };
     const onMessage = (e: MessageEvent) => {
       if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
       const msg = e.data as { type?: string; href?: string } | null;
@@ -327,13 +334,16 @@ export function AttachmentPreviewModal({
           setHistory((prev) => [...prev, group]);
           onSelectGroup(target);
         } else {
-          onNotify('info', `Linked file "${msg.href}" is not attached to this card.`);
+          notifyThrottled(`Linked file "${msg.href}" is not attached to this card.`);
         }
       } else if (msg.type === 'tabby-preview-external') {
+        const activation = (navigator as Navigator & { userActivation?: { isActive?: boolean } })
+          .userActivation;
+        if (activation && !activation.isActive) return;
         if (isSafeHttpUrl(msg.href)) {
           void client.openExternalLink(msg.href).then((opened) => {
             if (!opened) {
-              onNotify('info', `External links are disabled in this view. Copy URL: ${msg.href}`);
+              notifyThrottled(`External links are disabled in this view. Copy URL: ${msg.href}`);
             }
           });
         }

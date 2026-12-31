@@ -65,9 +65,9 @@ function computeChanges(
     const curr = buckets[card.id] ?? start;
     if (curr === 'discuss') {
       toDiscuss.push(card);
-    } else if (curr === 'ready' && start !== 'ready') {
+    } else if (curr === 'ready' && card.column !== payload.ready_column_id) {
       toReady.push(card);
-    } else if (curr === 'backlog' && start !== 'backlog') {
+    } else if (curr === 'backlog' && card.column !== payload.backlog_column_id) {
       toBacklog.push(card);
     }
   }
@@ -125,6 +125,7 @@ function buildPlanEnvelope(
 
 export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
+  const lastReportedHeightRef = useRef<number>(0);
 
   const backlogLabel = payload.backlog_column_label || 'Backlog';
   const readyLabel = payload.ready_column_label || 'Ready';
@@ -144,6 +145,17 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
   const [sending, setSending] = useState(false);
   const [sentReceipt, setSentReceipt] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setBuckets(buildInitialBuckets(payload));
+    setActiveTab('backlog');
+    setPages({ backlog: 0, ready: 0, discuss: 0 });
+    setNewTitle('');
+    setNewItems([]);
+    setNote('');
+    setSentReceipt(null);
+    setErrorMsg(null);
+  }, [payload]);
 
   const grouped = useMemo(() => {
     const res: Record<PlanBucket, PlanCard[]> = {
@@ -165,7 +177,8 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
 
   const tabItems = grouped[activeTab];
   const totalDiscussCount = grouped.discuss.length + newItems.length;
-  const totalPages = Math.max(1, Math.ceil(tabItems.length / PAGE_SIZE));
+  const totalItemsInTab = activeTab === 'discuss' ? totalDiscussCount : tabItems.length;
+  const totalPages = Math.max(1, Math.ceil(totalItemsInTab / PAGE_SIZE));
   const safePage = Math.min(pages[activeTab] ?? 0, totalPages - 1);
 
   const visibleCards = useMemo(() => {
@@ -173,31 +186,41 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
     return tabItems.slice(start, start + PAGE_SIZE);
   }, [tabItems, safePage]);
 
+  const visibleNewItems = useMemo(() => {
+    if (activeTab !== 'discuss') return [];
+    const pageStart = safePage * PAGE_SIZE;
+    const pageEnd = pageStart + PAGE_SIZE;
+    const newOffset = grouped.discuss.length;
+    const sliceStart = Math.max(0, pageStart - newOffset);
+    const sliceEnd = Math.max(0, pageEnd - newOffset);
+    return newItems.slice(sliceStart, sliceEnd);
+  }, [activeTab, safePage, grouped.discuss.length, newItems]);
+
   const locked = sentReceipt !== null;
   const canSend = client.canSendMessage();
 
-  // Keep iframe tightly sized to outer shell with bottom breathing room so borders never clip.
+  // Keep iframe tightly sized to outer shell without ratcheting upward on scrollHeight.
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
     const report = () => {
       const target = el.parentElement ?? el;
-      const h = Math.max(
-        Math.ceil(target.getBoundingClientRect().height),
-        document.documentElement.scrollHeight,
-      );
-      if (h > 0) client.reportInlineHeight(h + 6);
+      const measured = Math.ceil(target.getBoundingClientRect().height);
+      const nextHeight = measured > 0 ? measured + 4 : 0;
+      if (nextHeight > 0 && nextHeight !== lastReportedHeightRef.current) {
+        lastReportedHeightRef.current = nextHeight;
+        client.reportInlineHeight(nextHeight);
+      }
     };
     report();
     const raf = window.requestAnimationFrame(report);
     const ro = new ResizeObserver(report);
     ro.observe(el);
-    if (el.parentElement) ro.observe(el.parentElement);
     return () => {
       window.cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [client, payload, activeTab, safePage, tabItems.length, newItems.length, sentReceipt, errorMsg]);
+  }, [client, payload, activeTab, safePage, totalItemsInTab, sentReceipt, errorMsg]);
 
   const moveCard = (cardId: string, dest: PlanBucket) => {
     if (locked || sending) return;
@@ -426,7 +449,7 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
 
             {/* New draft items live inside the Discuss tab */}
             {activeTab === 'discuss' &&
-              newItems.map((item) => (
+              visibleNewItems.map((item) => (
                 <li key={item.id} class="tabby-inline-row is-discuss">
                   <div class="tabby-inline-row-top">
                     <div class="tabby-inline-row-heading">

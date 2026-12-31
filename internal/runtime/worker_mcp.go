@@ -602,7 +602,17 @@ func (s *workerSession) handleTaskCreateBacklog(ctx context.Context, _ *sdkmcp.C
 		s.mu.Unlock()
 		return workerErrResult("Per-run limit reached: a worker may create at most %d follow-up backlog tasks per run.", maxBacklogCardsPerRun), taskCreateBacklogOutput{}, nil
 	}
+	s.createdCards++
 	s.mu.Unlock()
+
+	createdOK := false
+	defer func() {
+		if !createdOK {
+			s.mu.Lock()
+			s.createdCards--
+			s.mu.Unlock()
+		}
+	}()
 
 	board, err := s.orch.cfg.Repo.GetBoard(ctx)
 	if err != nil {
@@ -656,9 +666,7 @@ func (s *workerSession) handleTaskCreateBacklog(ctx context.Context, _ *sdkmcp.C
 		return workerErrResult("Failed creating backlog task: %v", err), taskCreateBacklogOutput{}, nil
 	}
 
-	s.mu.Lock()
-	s.createdCards++
-	s.mu.Unlock()
+	createdOK = true
 	s.orch.emitChange()
 
 	out := taskCreateBacklogOutput{

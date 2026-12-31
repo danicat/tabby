@@ -46,6 +46,16 @@ function AppRoot(): JSX.Element {
   const [editingColumnId, setEditingColumnId] = useState<string | null>(null);
   const [addingColumn, setAddingColumn] = useState(false);
   const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : true,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsCompactViewport(window.innerWidth < 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const handleColumnDeleted = useCallback(() => setEditingColumnId(null), []);
 
@@ -131,15 +141,16 @@ function AppRoot(): JSX.Element {
   }
 
   if (tabby.planPayload && tabby.clientRef.current) {
+    const planKey = `${tabby.planPayload.revision}:${tabby.planPayload.cards.map((c) => c.id).join(',')}`;
     return (
       <main class="tabby-inline-shell">
-        <InlinePlanner client={tabby.clientRef.current} payload={tabby.planPayload} />
+        <InlinePlanner key={planKey} client={tabby.clientRef.current} payload={tabby.planPayload} />
       </main>
     );
   }
 
-  // Side-pane pairing companion (aux_pane) when host advertises chat capabilities.
-  if (tabby.board && tabby.clientRef.current?.canPairWithChat()) {
+  // Side-pane pairing companion (aux_pane) when host advertises chat capabilities inside a narrow pane.
+  if (tabby.board && tabby.clientRef.current?.canPairWithChat() && isCompactViewport) {
     return (
       <>
         <SidePaneView
@@ -153,6 +164,9 @@ function AppRoot(): JSX.Element {
           selectedCardId={tabby.selectedCardId}
           selectedCard={tabby.selectedCard}
           cardLoading={tabby.cardLoading}
+          syncError={tabby.syncError}
+          bootError={tabby.bootError}
+          onReconnect={() => void tabby.refreshBoard()}
           onSelectCard={tabby.setSelectedCardId}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenNewCard={() => setNewCardOpen(true)}
@@ -162,7 +176,8 @@ function AppRoot(): JSX.Element {
           }}
           onRejectCard={async (cardId, reason) => {
             const target = tabby.cards.find((c) => c.id === cardId);
-            if (target) await tabby.handleRejectCard(target, reason);
+            if (!target) return false;
+            return tabby.handleRejectCard(target, reason);
           }}
           onUpdateCardPairing={tabby.handleUpdateCardPairing}
           onSavePrompt={tabby.handleSavePrompt}
@@ -187,6 +202,11 @@ function AppRoot(): JSX.Element {
           workspaces={tabby.workspaces}
           onClose={() => setSettingsOpen(false)}
           onSaveSettings={tabby.handleSaveGlobalSettings}
+          onNotify={tabby.notify}
+        />
+        <ConfirmDialog
+          request={confirmReq}
+          onClose={() => setConfirmReq(null)}
           onNotify={tabby.notify}
         />
       </>
@@ -301,7 +321,9 @@ function AppRoot(): JSX.Element {
             onWorkspaceClick={tabby.handleWorkspaceClick}
             onTagClick={tabby.handleTagClick}
             onApproveCard={tabby.handleApproveCard}
-            onRejectCard={tabby.handleRejectCard}
+            onRejectCard={async (card, reason) => {
+              await tabby.handleRejectCard(card, reason);
+            }}
             onRetryCard={tabby.handleRetryCard}
             onCancelRun={tabby.handleCancelRun}
             onFetchRunDetail={tabby.handleFetchRunDetail}

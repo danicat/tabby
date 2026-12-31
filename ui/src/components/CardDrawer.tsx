@@ -430,6 +430,7 @@ export function CardDrawer({
     }
     setSavingEdit(true);
     setConflictMsg(null);
+    let updated = false;
     try {
       const nextEnv: CardEnvironment = editEnvironment?.path.trim()
         ? { path: editEnvironment.path.trim(), mode: editEnvironment.mode }
@@ -447,6 +448,7 @@ export function CardDrawer({
         author: 'human',
         override_lease: true,
       });
+      updated = true;
       if (stopRunAfter) {
         await client.mutateCard({
           action: 'cancel_run',
@@ -463,6 +465,9 @@ export function CardDrawer({
       );
       await Promise.all([onReloadCard(card.id), onRefreshBoard()]);
     } catch (err) {
+      if (updated) {
+        await Promise.all([onReloadCard(card.id), onRefreshBoard()]);
+      }
       if (err instanceof ToolError && err.isConflict) {
         setConflictMsg(
           'This card was updated while you were editing. Reload the latest version before saving again.',

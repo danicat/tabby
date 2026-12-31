@@ -5268,19 +5268,6 @@ body.tabby-inline-mode {
   color: var(--ui-warning-fg);
 }
 
-.tabby-role-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background-color: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface));
-  border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, transparent);
-  color: var(--ui-accent);
-  font-size: 11px;
-  font-weight: 600;
-}
-
 .tabby-settings-toggle-row {
   display: flex;
   align-items: flex-start;
@@ -5297,78 +5284,6 @@ body.tabby-inline-mode {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-
-.tabby-role-template-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-border-subtle);
-  background-color: var(--ui-surface);
-}
-
-.tabby-role-template-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-secondary);
-}
-
-.tabby-role-template-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tabby-role-template-chip {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ui-border);
-  background-color: var(--ui-card-bg);
-  color: var(--ui-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.tabby-role-template-chip:hover {
-  border-color: var(--ui-accent);
-  color: var(--ui-accent);
-}
-
-.tabby-role-starter-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-  width: 100%;
-  margin-top: 8px;
-  text-align: left;
-}
-
-.tabby-role-starter-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-border-subtle);
-  background-color: var(--ui-card-bg);
-}
-
-.tabby-role-starter-name {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ui-text);
-}
-
-.tabby-role-starter-brief {
-  margin: 0 0 auto;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-text-secondary);
 }
 
 /* Side-Pane Companion (aux_pane, Cat-Verse Kit 4-zone layout) */

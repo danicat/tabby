@@ -24,6 +24,7 @@ import {
   IconFolder,
   IconPaperclip,
   IconPlus,
+  IconRefresh,
   IconSearch,
   IconSend,
   IconSettings,
@@ -56,11 +57,14 @@ interface SidePaneViewProps {
   selectedCardId: string | null;
   selectedCard: Card | null;
   cardLoading: boolean;
+  syncError: string | null;
+  bootError: string | null;
+  onReconnect: () => void;
   onSelectCard: (cardId: string | null) => void;
   onOpenSettings: () => void;
   onOpenNewCard: () => void;
   onApproveCard: (cardId: string) => Promise<void>;
-  onRejectCard: (cardId: string, reason: string) => Promise<void>;
+  onRejectCard: (cardId: string, reason: string) => Promise<boolean>;
   onUpdateCardPairing: (cardId: string, patch: { paired?: boolean }) => Promise<void>;
   onSavePrompt: (input: { name: string; body: string; previous_name?: string }) => Promise<void>;
   onDeletePrompt: (name: string) => Promise<void>;
@@ -168,6 +172,9 @@ export function SidePaneView({
   selectedCardId,
   selectedCard,
   cardLoading,
+  syncError,
+  bootError,
+  onReconnect,
   onSelectCard,
   onOpenSettings,
   onOpenNewCard,
@@ -202,6 +209,8 @@ export function SidePaneView({
   const [promptName, setPromptName] = useState('');
   const [promptBody, setPromptBody] = useState('');
   const [promptError, setPromptError] = useState<string | null>(null);
+  const [confirmDeletePrompt, setConfirmDeletePrompt] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!showPrompts && view === 'prompts') {
@@ -274,6 +283,7 @@ export function SidePaneView({
   }, [cards, query, workspaceFilter]);
 
   const lanes = useMemo(() => {
+    const hasSearchQuery = Boolean(query.trim());
     const attentionCards: CardSummary[] = [];
     const pairedCards: CardSummary[] = [];
     const boardCards: CardSummary[] = [];
@@ -282,14 +292,22 @@ export function SidePaneView({
         attentionCards.push(c);
       } else if (c.paired && !marksDoneSet.has(c.column)) {
         pairedCards.push(c);
-      } else if (!marksDoneSet.has(c.column)) {
+      } else if (!marksDoneSet.has(c.column) || hasSearchQuery) {
         boardCards.push(c);
       }
     }
     return { attentionCards, pairedCards, boardCards };
-  }, [matchingCards, attentionIds, marksDoneSet]);
+  }, [matchingCards, attentionIds, marksDoneSet, query]);
 
-  const hasActiveFilter = Boolean(query.trim() || workspaceFilter);
+  // Auto-expand lanes with matches when filter criteria change while still allowing manual collapse.
+  useEffect(() => {
+    if (!query.trim() && !workspaceFilter) return;
+    setOpenLanes({
+      attention: lanes.attentionCards.length > 0,
+      paired: lanes.pairedCards.length > 0,
+      board: lanes.boardCards.length > 0,
+    });
+  }, [query, workspaceFilter]);
 
   const detailCard =
     selectedCardId && selectedCard?.id === selectedCardId ? selectedCard : null;
@@ -406,6 +424,7 @@ export function SidePaneView({
     setPromptName('');
     setPromptBody('');
     setPromptError(null);
+    setConfirmDeletePrompt(false);
     setPromptEditor('new');
   };
 
@@ -413,6 +432,7 @@ export function SidePaneView({
     setPromptName(prompt.name);
     setPromptBody(prompt.body);
     setPromptError(null);
+    setConfirmDeletePrompt(false);
     setPromptEditor({ edit: prompt.name });
   };
 
@@ -454,10 +474,15 @@ export function SidePaneView({
   };
 
   const handleDeleteCurrentPrompt = async (name: string) => {
+    if (!confirmDeletePrompt) {
+      setConfirmDeletePrompt(true);
+      return;
+    }
     setBusyKey('delete-prompt');
     setPromptError(null);
     try {
       await onDeletePrompt(name);
+      setConfirmDeletePrompt(false);
       setPromptEditor('closed');
     } catch (err) {
       setPromptError(err instanceof Error ? err.message : 'Could not delete prompt.');
@@ -466,14 +491,66 @@ export function SidePaneView({
     }
   };
 
+  const handleApproveWithGuard = async (cardId: string) => {
+    setBusyKey(`approve:${cardId}`);
+    try {
+      await onApproveCard(cardId);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleTogglePairingWithGuard = async (cardId: string, nextPaired: boolean) => {
+    setBusyKey(`pair:${cardId}`);
+    try {
+      await onUpdateCardPairing(cardId, { paired: nextPaired });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleMarkdownClick = (e: MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const imgBtn = target.closest<HTMLElement>('[data-lightbox]');
+    if (imgBtn) {
+      e.preventDefault();
+      const src = imgBtn.getAttribute('data-lightbox');
+      if (src) setLightboxUrl(src);
+      return;
+    }
+    const anchor = target.closest<HTMLAnchorElement>('a[href]');
+    if (anchor) {
+      const href = anchor.getAttribute('href') ?? '';
+      if (/^https?:\/\//i.test(href)) {
+        e.preventDefault();
+        void client
+          .openExternalLink(href)
+          .then((opened) => {
+            if (!opened) {
+              onNotify('info', `External links are disabled in this view. Copy URL: ${href}`);
+            }
+          })
+          .catch((err) =>
+            onNotify(
+              'danger',
+              err instanceof Error ? err.message : 'Could not open external link.',
+            ),
+          );
+      }
+    }
+  };
+
   const handleConfirmReject = async (cardId: string) => {
     const trimmed = rejectReason.trim();
     if (!trimmed) return;
     setBusyKey(`reject:${cardId}`);
     try {
-      await onRejectCard(cardId, trimmed);
-      setRejectOpen(false);
-      setRejectReason('');
+      const moved = await onRejectCard(cardId, trimmed);
+      if (moved) {
+        setRejectOpen(false);
+        setRejectReason('');
+      }
     } finally {
       setBusyKey(null);
     }
@@ -534,7 +611,7 @@ export function SidePaneView({
               aria-label={`Approve ${c.id}`}
               data-kit-tooltip="Approve and advance"
               disabled={busyKey !== null}
-              onClick={() => void onApproveCard(c.id)}
+              onClick={() => void handleApproveWithGuard(c.id)}
             >
               <IconCheck size={13} />
             </button>
@@ -574,7 +651,7 @@ export function SidePaneView({
     items: CardSummary[],
     emptyHint?: string,
   ) => {
-    const expanded = hasActiveFilter ? items.length > 0 : openLanes[key];
+    const expanded = openLanes[key];
     return (
       <section class="tabby-sp-lane" aria-label={title}>
         <button
@@ -723,6 +800,27 @@ export function SidePaneView({
 
       {/* Zone 3: Stage (Cat-Verse kit-zone-stage) */}
       <main class="kit-zone-stage tabby-sp-body">
+        {syncError && (
+          <div class="kit-notice-banner kit-notice-banner-warning" role="status">
+            <span class="kit-notice-banner-text">Live updates paused: {syncError}</span>
+            <div class="kit-notice-banner-actions">
+              <button type="button" class="kit-btn kit-notice-banner-btn" onClick={onReconnect}>
+                <IconRefresh size={13} />
+                <span>Reconnect</span>
+              </button>
+            </div>
+          </div>
+        )}
+        {bootError && (
+          <div class="kit-notice-banner kit-notice-banner-danger" role="alert">
+            <span class="kit-notice-banner-text">{bootError}</span>
+            <div class="kit-notice-banner-actions">
+              <button type="button" class="kit-btn kit-notice-banner-btn" onClick={onReconnect}>
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
         {selectedCardId ? (
           <div class="tabby-sp-detail">
             <div class="tabby-sp-detail-nav">
@@ -746,7 +844,7 @@ export function SidePaneView({
                   disabled={busyKey !== null}
                   data-kit-tooltip="Automatic columns skip paired cards"
                   onClick={() =>
-                    void onUpdateCardPairing(detailCard.id, { paired: !detailCard.paired })
+                    void handleTogglePairingWithGuard(detailCard.id, !detailCard.paired)
                   }
                 >
                   {detailCard.paired ? 'Paired' : 'Auto'}
@@ -782,7 +880,7 @@ export function SidePaneView({
                       type="button"
                       class="kit-btn kit-btn-primary tabby-sm-btn"
                       disabled={busyKey !== null}
-                      onClick={() => void onApproveCard(detailCard.id)}
+                      onClick={() => void handleApproveWithGuard(detailCard.id)}
                     >
                       <IconCheck size={13} />
                       <span>Approve</span>
@@ -830,7 +928,8 @@ export function SidePaneView({
 
                 {detailHtml ? (
                   <div
-                    class="tabby-markdown tabby-sp-markdown"
+                    class="md tabby-sp-markdown"
+                    onClick={handleMarkdownClick}
                     // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown
                     dangerouslySetInnerHTML={{ __html: detailHtml }}
                   />
@@ -910,14 +1009,17 @@ export function SidePaneView({
                       disabled={busyKey !== null}
                       onClick={() => void handleDeleteCurrentPrompt(promptEditor.edit)}
                     >
-                      Delete
+                      {confirmDeletePrompt ? 'Confirm delete?' : 'Delete'}
                     </button>
                   )}
                   <button
                     type="button"
                     class="kit-btn tabby-sm-btn"
                     disabled={busyKey !== null}
-                    onClick={() => setPromptEditor('closed')}
+                    onClick={() => {
+                      setConfirmDeletePrompt(false);
+                      setPromptEditor('closed');
+                    }}
                   >
                     Cancel
                   </button>
@@ -1012,7 +1114,7 @@ export function SidePaneView({
       </main>
 
       {/* Zone 4: Permanent Cat-Verse Host AI Agent Dock (kit-zone-dock) */}
-      {client.canPairWithChat() && (
+      {client.canPairWithChat() && (Boolean(selectedCardId) || view === 'cards' || !showPrompts) && (
         <div class="tabby-sp-dock-wrap">
           {attachedLabel && (
             <div class="tabby-sp-attached-banner" role="status">
@@ -1084,6 +1186,30 @@ export function SidePaneView({
               </button>
             )}
           </footer>
+        </div>
+      )}
+      {lightboxUrl && (
+        <div
+          class="tabby-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image preview"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <img
+            src={lightboxUrl}
+            alt="Preview"
+            class="tabby-lightbox-img"
+            onClick={(e) => e.stopPropagation()}
+          />
+          <button
+            type="button"
+            class="kit-btn kit-btn-icon tabby-lightbox-close"
+            aria-label="Close image preview"
+            onClick={() => setLightboxUrl(null)}
+          >
+            <IconClose size={16} />
+          </button>
         </div>
       )}
     </div>

@@ -1315,7 +1315,7 @@ func (o *Orchestrator) pauseColumn(ctx context.Context, colID string) error {
 
 func (o *Orchestrator) verifyOwnership(ctx context.Context, cardID, colID, leaseRunID string) (domain.Card, domain.Board, bool) {
 	card, err := o.cfg.Repo.GetCard(ctx, cardID)
-	if err != nil || card.Column != colID || card.ActiveRun == nil || card.ActiveRun.RunID != leaseRunID {
+	if err != nil || card.Paired || card.Column != colID || card.ActiveRun == nil || card.ActiveRun.RunID != leaseRunID {
 		return domain.Card{}, domain.Board{}, false
 	}
 	board, err := o.cfg.Repo.GetBoard(ctx)

@@ -126,7 +126,7 @@ func (s *Store) SavePrompt(ctx context.Context, p domain.Prompt, previousName st
 			}
 		}
 		if !replaced {
-			if isRename {
+			if prev != "" {
 				return false, fmt.Errorf("%w: prompt %q", store.ErrNotFound, prev)
 			}
 			list = append(list, entry)

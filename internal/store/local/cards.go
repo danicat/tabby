@@ -801,13 +801,14 @@ func rewriteEventsFile(evPath string, events []domain.Event) error {
 	return pathguard.WriteFileAtomic(evPath, buf.Bytes(), 0o644)
 }
 
-func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []string, author domain.Author, overrideLease bool) (domain.Card, error) {
-	if _, err := normalizeAuthor(author); err != nil {
-		return domain.Card{}, err
+func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []string, author domain.Author, overrideLease bool) (domain.Card, int, error) {
+	normAuthor, err := normalizeAuthor(author)
+	if err != nil {
+		return domain.Card{}, 0, err
 	}
 	targets := domain.DedupeStrings(blobIDs)
 	if len(targets) == 0 {
-		return domain.Card{}, fmt.Errorf("%w: at least one media blob_id is required", store.ErrInvalidInput)
+		return domain.Card{}, 0, fmt.Errorf("%w: at least one media blob_id is required", store.ErrInvalidInput)
 	}
 	targetSet := make(map[string]struct{}, len(targets))
 	for _, id := range targets {
@@ -815,7 +816,8 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 	}
 
 	var updated domain.Card
-	err := s.withMutate(ctx, func(b *domain.Board, now time.Time) (bool, error) {
+	var removedCount int
+	err = s.withMutate(ctx, func(b *domain.Board, now time.Time) (bool, error) {
 		c, err := s.readCardLocked(cardID, true)
 		if err != nil {
 			return false, err
@@ -824,17 +826,22 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 			return false, err
 		}
 
-		removed := 0
+		removedBlobs := make(map[string]string)
 		nextCardMedia := make([]domain.MediaRef, 0, len(c.Media))
 		for _, m := range c.Media {
 			if _, drop := targetSet[m.BlobID]; drop {
-				removed++
+				if _, seen := removedBlobs[m.BlobID]; !seen {
+					name := strings.TrimSpace(m.FileName)
+					if name == "" {
+						name = m.BlobID
+					}
+					removedBlobs[m.BlobID] = name
+				}
 				continue
 			}
 			nextCardMedia = append(nextCardMedia, m)
 		}
 
-		eventsChanged := false
 		for i := range c.Events {
 			if len(c.Events[i].Media) == 0 {
 				continue
@@ -842,8 +849,13 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 			filtered := make([]domain.MediaRef, 0, len(c.Events[i].Media))
 			for _, m := range c.Events[i].Media {
 				if _, drop := targetSet[m.BlobID]; drop {
-					removed++
-					eventsChanged = true
+					if _, seen := removedBlobs[m.BlobID]; !seen {
+						name := strings.TrimSpace(m.FileName)
+						if name == "" {
+							name = m.BlobID
+						}
+						removedBlobs[m.BlobID] = name
+					}
 					continue
 				}
 				filtered = append(filtered, m)
@@ -853,9 +865,27 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 			}
 		}
 
-		if removed == 0 {
+		if len(removedBlobs) == 0 {
 			return false, fmt.Errorf("%w: none of the specified attachments exist on card %s", store.ErrNotFound, cardID)
 		}
+
+		removedNames := make([]string, 0, len(removedBlobs))
+		for _, id := range targets {
+			if name, ok := removedBlobs[id]; ok {
+				removedNames = append(removedNames, name)
+			}
+		}
+		auditEv, _, err := prepareEventLine(domain.Event{
+			CardID:    c.ID,
+			Author:    normAuthor,
+			Kind:      "media_removed",
+			Timestamp: now,
+			Body:      fmt.Sprintf("Removed %d attachment(s): %s", len(removedBlobs), strings.Join(removedNames, ", ")),
+		})
+		if err != nil {
+			return false, err
+		}
+		c.Events = append(c.Events, auditEv)
 
 		c.Media = nextCardMedia
 		c.Revision = b.Revision
@@ -864,18 +894,17 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 		if err != nil {
 			return false, err
 		}
-		if eventsChanged {
-			if err := rewriteEventsFile(evPath, c.Events); err != nil {
-				return false, err
-			}
+		if err := rewriteEventsFile(evPath, c.Events); err != nil {
+			return false, err
 		}
 		domain.HydrateCard(&c)
 		c.Position = cardPosition(*b, c.Column, c.ID)
 		s.hydrateSingleBlockedByLocked(*b, &c)
 		updated = c
+		removedCount = len(removedBlobs)
 		return true, nil
 	})
-	return updated, err
+	return updated, removedCount, err
 }
 
 func (s *Store) ArchiveCard(ctx context.Context, cardID string, outcome domain.ArchiveOutcome, reason string, author domain.Author) (domain.Card, error) {

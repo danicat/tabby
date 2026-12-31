@@ -118,10 +118,6 @@ export function groupCardAttachments(card: Card | null): AttachmentGroup[] {
       groups.push(grp);
     } else {
       existing.allBlobIds.push(ref.blob_id);
-      const prev = existing.revisions[existing.revisions.length - 1];
-      if (prev && prev.size_bytes === ref.size_bytes) {
-        continue;
-      }
       existing.revisions.push(ref);
     }
   }

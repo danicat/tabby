@@ -324,10 +324,12 @@ func formatConfigGetText(
 	workspaces []domain.DiscoveredWorkspace,
 	workflows []domain.Workflow,
 	tags []domain.TagDef,
+	prompts []domain.Prompt,
 ) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Tabby config (board revision %d, settings revision %d)\n", b.Revision, settingsRev)
 	fmt.Fprintf(&sb, "Theme: %s\n", dashIfEmpty(settings.Theme))
+	fmt.Fprintf(&sb, "Show Prompts tab: %t\n", settings.ShowPrompts)
 	fmt.Fprintf(&sb, "Default model: %s\n", dashIfEmpty(b.DefaultModel))
 	if len(b.WorkspaceRoots) == 0 {
 		sb.WriteString("Workspace roots: (none)\n")
@@ -393,6 +395,15 @@ func formatConfigGetText(
 		for _, t := range tags {
 			sb.WriteString(formatTagSummaryLine(t))
 			sb.WriteByte('\n')
+		}
+	}
+
+	fmt.Fprintf(&sb, "\n## Prompts (%d)\n", len(prompts))
+	if len(prompts) == 0 {
+		sb.WriteString("(none)\n")
+	} else {
+		for _, p := range prompts {
+			fmt.Fprintf(&sb, "- %s\n", p.Name)
 		}
 	}
 

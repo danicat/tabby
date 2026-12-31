@@ -109,6 +109,7 @@ export function useTabbyBoard({
   const revisionRef = useRef(0);
   const settingsRevRef = useRef(0);
   const receivedBootRef = useRef(false);
+  const planPayloadRef = useRef<PlanPayload | null>(null);
   const toastRegionRef = useRef<ToastRegionHandle | null>(null);
   const clientRef = useRef<TabbyClient | null>(null);
 
@@ -145,6 +146,7 @@ export function useTabbyBoard({
 
   const applyPlanPayload = useCallback((payload: PlanPayload) => {
     receivedBootRef.current = true;
+    planPayloadRef.current = payload;
     setBootError(null);
     setSyncError(null);
     setPhase('ready');
@@ -180,11 +182,11 @@ export function useTabbyBoard({
       }
       // Give the host a brief moment to push initial ontoolresult; otherwise open zero-wall.
       window.setTimeout(() => {
-        if (cancelled || receivedBootRef.current) return;
+        if (cancelled || receivedBootRef.current || planPayloadRef.current) return;
         void client
           .openTabby({})
           .then((payload) => {
-            if (!cancelled) applyBootPayload(payload);
+            if (!cancelled && !planPayloadRef.current) applyBootPayload(payload);
           })
           .catch((err) => {
             if (cancelled) return;
@@ -311,7 +313,7 @@ export function useTabbyBoard({
           : 'Live sync paused because the server did not respond.',
       );
     }
-  }, [phase, pauseSync, selectedCardId, loadCardDetail]);
+  }, [phase, pauseSync, planPayload, selectedCardId, loadCardDetail]);
 
   useEffect(() => {
     if (phase !== 'ready') return;
@@ -506,14 +508,14 @@ export function useTabbyBoard({
     await handleMoveCards([card.id], nextCol);
   };
 
-  const handleRejectCard = async (card: CardSummary, reason: string) => {
-    if (!board) return;
+  const handleRejectCard = async (card: CardSummary, reason: string): Promise<boolean> => {
+    if (!board) return false;
     const target = resolveRejectTarget(board, card.column);
     if (!target) {
       notify('warning', 'No earlier column is available to send this card back to.');
-      return;
+      return false;
     }
-    await handleMoveCards([card.id], target, { reason });
+    return handleMoveCards([card.id], target, { reason });
   };
 
   const handleRetryCard = async (cardId: string) => {
@@ -747,16 +749,39 @@ export function useTabbyBoard({
   ) => {
     const client = clientRef.current;
     if (!client) return;
-    await client.mutateCard({
-      action: 'update',
-      card_id: cardId,
-      paired: patch.paired,
-      author: 'human',
-    });
-    await refreshBoard();
-    if (selectedCardId === cardId) {
-      await loadCardDetail(cardId);
+    const isRunning =
+      liveRuns.some((r) => r.card_id === cardId) ||
+      Boolean(cards.find((c) => c.id === cardId)?.active_run);
+    const applyUpdate = async (overrideLease: boolean) => {
+      try {
+        await client.mutateCard({
+          action: 'update',
+          card_id: cardId,
+          paired: patch.paired,
+          author: 'human',
+          override_lease: overrideLease || undefined,
+        });
+        await refreshBoard();
+        if (selectedCardId === cardId) {
+          await loadCardDetail(cardId);
+        }
+      } catch (err) {
+        notify('danger', err instanceof Error ? err.message : 'Could not update pairing mode.');
+      }
+    };
+    if (isRunning && patch.paired) {
+      onRequestConfirm({
+        title: 'Stop active run and mark Paired?',
+        message: `${cardId} has an automated run in progress. Stop the run and switch it to Paired mode?`,
+        confirmLabel: 'Stop Run & Pair',
+        tone: 'danger',
+        onConfirm: async () => {
+          await applyUpdate(true);
+        },
+      });
+      return;
     }
+    await applyUpdate(isRunning);
   };
 
   const handleSaveSingleColumn = async (updated: Column, isNew: boolean) => {

@@ -205,20 +205,9 @@ func resolvePlanningColumns(cols []domain.Column) (backlog, ready domain.Column)
 	if len(manual) >= 2 {
 		return manual[0], manual[1]
 	}
-	var nonDone []domain.Column
-	for _, c := range cols {
-		if !c.MarksDone {
-			nonDone = append(nonDone, c)
-		}
-	}
-	if len(nonDone) >= 2 {
-		return nonDone[0], nonDone[1]
-	}
-	if len(cols) >= 2 {
-		return cols[0], cols[1]
-	}
-	if len(cols) == 1 {
-		return cols[0], cols[0]
+	// Never target an automatic column as the planning "Ready" destination.
+	if len(manual) == 1 {
+		return manual[0], manual[0]
 	}
 	return domain.Column{ID: "backlog", Label: "Backlog"}, domain.Column{ID: "ready", Label: "Ready"}
 }
@@ -356,12 +345,18 @@ func cleanMarkdownInline(s string) string {
 }
 
 func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
 	if utf8.RuneCountInString(s) <= maxRunes {
 		return s
 	}
+	if maxRunes == 1 {
+		return "…"
+	}
 	runes := []rune(s)
 	cut := string(runes[:maxRunes-1])
-	if sp := strings.LastIndexByte(cut, ' '); sp > maxRunes/2 {
+	if sp := strings.LastIndexByte(cut, ' '); sp > 0 && utf8.RuneCountInString(cut[:sp]) > maxRunes/2 {
 		cut = cut[:sp]
 	}
 	return strings.TrimRight(cut, " .,;:") + "…"

@@ -90,6 +90,14 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 		if err != nil {
 			return toolErr[CardOutput](err)
 		}
+		if in.OverrideLease && in.Paired != nil && *in.Paired && updated.ActiveRun != nil {
+			if err := s.stopCardRun(ctx, updated.ID); err != nil {
+				return toolErr[CardOutput](err)
+			}
+			if refreshed, err := s.repo.GetCard(ctx, updated.ID); err == nil {
+				updated = refreshed
+			}
+		}
 		rev, _ := s.repo.Revision(ctx)
 		s.notifyBoardChanged(ctx, updated.ID)
 		sum := cardSummary(updated)
@@ -130,7 +138,9 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 		}
 		if in.OverrideLease {
 			for _, c := range moved {
-				_ = s.stopCardRun(ctx, c.ID)
+				if err := s.stopCardRun(ctx, c.ID); err != nil {
+					return toolErr[CardOutput](err)
+				}
 			}
 		}
 		rev, _ := s.repo.Revision(ctx)
@@ -264,7 +274,10 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 		if len(blobIDs) == 0 {
 			return mcpui.ErrorResult("media_blob_ids is required for remove_media."), CardOutput{}, nil
 		}
-		updated, err := s.repo.RemoveCardMedia(ctx, cardID, blobIDs, author, in.OverrideLease)
+		if author == domain.AuthorAgent && !in.Approved {
+			return mcpui.ErrorResult("Removing attachments from card %s is permanent: ask the human for approval and re-run with approved: true.", cardID), CardOutput{}, nil
+		}
+		updated, removedCount, err := s.repo.RemoveCardMedia(ctx, cardID, blobIDs, author, in.OverrideLease)
 		if err != nil {
 			return toolErr[CardOutput](err)
 		}
@@ -272,7 +285,7 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 		s.notifyBoardChanged(ctx, cardID)
 		sum := cardSummary(updated)
 		return mcpui.StructuredResult(
-			fmt.Sprintf("Removed %d attachment(s) from card %s.", len(blobIDs), cardID),
+			fmt.Sprintf("Removed %d attachment(s) from card %s.", removedCount, cardID),
 			CardOutput{OK: true, Revision: rev, Card: &sum},
 		)
 

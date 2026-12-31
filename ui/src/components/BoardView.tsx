@@ -467,7 +467,7 @@ export function BoardView({
                             </span>
                           </div>
                         ) : (
-                          col.mode === 'automatic' && !attnKind && (
+                          col.mode === 'automatic' && !attnKind && !card.paired && (
                             <div class={`tabby-card-queue-status is-${blockedBy.length > 0 ? 'paused' : !envPath ? 'no-ws' : colState}`}>
                               <span class="tabby-queue-dot" aria-hidden="true" />
                               <span>

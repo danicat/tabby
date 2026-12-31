@@ -252,7 +252,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		}
 		rev := s.settingsRev.Load()
 		return mcpui.StructuredResult(
-			formatConfigGetText(settings, rev, b, workspaces, workflows, tags),
+			formatConfigGetText(settings, rev, b, workspaces, workflows, tags, prompts),
 			ConfigOutput{
 				OK:               true,
 				Settings:         &settings,
