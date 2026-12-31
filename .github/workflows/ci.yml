@@ -41,7 +41,7 @@ jobs:
       go-dir: '.'
       node-version: '22'
       ui-dir: ui
-      ui-build-cmd: 'npm ci && npm test'
+      ui-build-cmd: 'npm ci && npx playwright install --with-deps chromium && npm test'
       html-bundle-path: ui/dist/app.html
       check-launcher: true
       kit-repo: danicat/mcp-app-kit

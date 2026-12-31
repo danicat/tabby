@@ -6,6 +6,8 @@ ui/node_modules
 ui/dist/*
 !ui/dist/app.html
 ui/.qa-screenshots/
+ui/test-results/
+ui/playwright-report/
 .godoctor/
 /dist/
 *.log

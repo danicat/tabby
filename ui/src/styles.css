@@ -5586,6 +5586,7 @@ body.tabby-inline-mode {
 }
 
 .tabby-sp-search {
+  position: relative;
   flex: 1 1 140px;
   display: flex;
   align-items: center;
@@ -5596,6 +5597,11 @@ body.tabby-inline-mode {
   border: 1px solid var(--ui-border);
   background-color: var(--ui-card-bg);
   color: var(--ui-text-muted);
+}
+
+.tabby-sp-search .tabby-search-clear {
+  position: static;
+  flex: 0 0 auto;
 }
 
 .tabby-sp-search-input {
