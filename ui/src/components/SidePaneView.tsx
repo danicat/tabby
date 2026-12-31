@@ -194,6 +194,8 @@ function buildSendRequestPayload(
   return lines.join('\n');
 }
 
+const DETAIL_TAB_ORDER: readonly SidePaneDetailTab[] = ['attachments', 'highlights', 'spec'];
+
 function formatHighlightActor(ev: TabbyEvent): string {
   if (ev.author === 'human') return 'You';
   if (
@@ -286,6 +288,29 @@ export function SidePaneView({
   const [detailTab, setDetailTab] = useState<SidePaneDetailTab>('spec');
   const [previewRequest, setPreviewRequest] = useState<PreviewRequest | null>(null);
   const tabInitCardIdRef = useRef<string | null>(null);
+  const detailTabRefs = useRef<Record<SidePaneDetailTab, HTMLButtonElement | null>>({
+    attachments: null,
+    highlights: null,
+    spec: null,
+  });
+
+  const handleDetailTabKeyDown = (e: KeyboardEvent, current: SidePaneDetailTab) => {
+    const idx = DETAIL_TAB_ORDER.indexOf(current);
+    let next: SidePaneDetailTab | null = null;
+    if (e.key === 'ArrowRight') {
+      next = DETAIL_TAB_ORDER[(idx + 1) % DETAIL_TAB_ORDER.length];
+    } else if (e.key === 'ArrowLeft') {
+      next = DETAIL_TAB_ORDER[(idx - 1 + DETAIL_TAB_ORDER.length) % DETAIL_TAB_ORDER.length];
+    } else if (e.key === 'Home') {
+      next = DETAIL_TAB_ORDER[0];
+    } else if (e.key === 'End') {
+      next = DETAIL_TAB_ORDER[DETAIL_TAB_ORDER.length - 1];
+    }
+    if (!next) return;
+    e.preventDefault();
+    setDetailTab(next);
+    detailTabRefs.current[next]?.focus();
+  };
 
   // Prompts drawer editor state.
   const [promptEditor, setPromptEditor] = useState<'closed' | 'new' | { edit: PromptDef }>('closed');
@@ -1149,13 +1174,20 @@ export function SidePaneView({
 
                 <div class="tabby-sp-tabs" role="tablist" aria-label="Card sections">
                   <button
+                    ref={(el) => {
+                      detailTabRefs.current.attachments = el;
+                    }}
                     type="button"
                     role="tab"
                     id="tabby-sp-tab-attachments"
+                    tabIndex={detailTab === 'attachments' ? 0 : -1}
                     aria-selected={detailTab === 'attachments'}
-                    aria-controls="tabby-sp-panel-attachments"
+                    aria-controls={
+                      detailTab === 'attachments' ? 'tabby-sp-panel-attachments' : undefined
+                    }
                     class={`tabby-sp-tab${detailTab === 'attachments' ? ' is-active' : ''}`}
                     onClick={() => setDetailTab('attachments')}
+                    onKeyDown={(e) => handleDetailTabKeyDown(e, 'attachments')}
                   >
                     <span>Attachments</span>
                     {detailAttachmentGroups.length > 0 && (
@@ -1163,13 +1195,20 @@ export function SidePaneView({
                     )}
                   </button>
                   <button
+                    ref={(el) => {
+                      detailTabRefs.current.highlights = el;
+                    }}
                     type="button"
                     role="tab"
                     id="tabby-sp-tab-highlights"
+                    tabIndex={detailTab === 'highlights' ? 0 : -1}
                     aria-selected={detailTab === 'highlights'}
-                    aria-controls="tabby-sp-panel-highlights"
+                    aria-controls={
+                      detailTab === 'highlights' ? 'tabby-sp-panel-highlights' : undefined
+                    }
                     class={`tabby-sp-tab${detailTab === 'highlights' ? ' is-active' : ''}`}
                     onClick={() => setDetailTab('highlights')}
+                    onKeyDown={(e) => handleDetailTabKeyDown(e, 'highlights')}
                   >
                     <span>Highlights</span>
                     {detailHighlights.length > 0 && (
@@ -1177,13 +1216,18 @@ export function SidePaneView({
                     )}
                   </button>
                   <button
+                    ref={(el) => {
+                      detailTabRefs.current.spec = el;
+                    }}
                     type="button"
                     role="tab"
                     id="tabby-sp-tab-spec"
+                    tabIndex={detailTab === 'spec' ? 0 : -1}
                     aria-selected={detailTab === 'spec'}
-                    aria-controls="tabby-sp-panel-spec"
+                    aria-controls={detailTab === 'spec' ? 'tabby-sp-panel-spec' : undefined}
                     class={`tabby-sp-tab${detailTab === 'spec' ? ' is-active' : ''}`}
                     onClick={() => setDetailTab('spec')}
+                    onKeyDown={(e) => handleDetailTabKeyDown(e, 'spec')}
                   >
                     <span>Spec</span>
                   </button>
@@ -1200,39 +1244,36 @@ export function SidePaneView({
                   </div>
                 )}
 
-                <div
-                  id={detailAttachmentGroups.length > 0 ? 'tabby-sp-panel-attachments' : undefined}
-                  role={
-                    detailTab === 'attachments' && detailAttachmentGroups.length > 0
-                      ? 'tabpanel'
-                      : undefined
-                  }
-                  aria-labelledby={
-                    detailTab === 'attachments' && detailAttachmentGroups.length > 0
-                      ? 'tabby-sp-tab-attachments'
-                      : undefined
-                  }
-                  class={
-                    detailTab === 'attachments' && detailAttachmentGroups.length > 0
-                      ? 'tabby-sp-tab-panel'
-                      : undefined
-                  }
-                >
-                  <AttachmentsSection
-                    client={client}
-                    cardId={detailCard.id}
-                    groups={detailAttachmentGroups}
-                    previewRequest={previewRequest}
-                    onPreviewChange={setPreviewRequest}
-                    lightboxUrl={lightboxUrl}
-                    onLightboxChange={setLightboxUrl}
-                    onMarkdownClick={handleMarkdownClick}
-                    onNotify={onNotify}
-                    compact
-                    hideTitle
-                    hideGallery={detailTab !== 'attachments'}
-                  />
-                </div>
+                {(() => {
+                  const showAttachmentsPanel =
+                    detailTab === 'attachments' && detailAttachmentGroups.length > 0;
+                  return (
+                    <div
+                      id={showAttachmentsPanel ? 'tabby-sp-panel-attachments' : undefined}
+                      role={showAttachmentsPanel ? 'tabpanel' : undefined}
+                      aria-labelledby={
+                        showAttachmentsPanel ? 'tabby-sp-tab-attachments' : undefined
+                      }
+                      class={showAttachmentsPanel ? 'tabby-sp-tab-panel' : undefined}
+                      style={showAttachmentsPanel ? undefined : { display: 'contents' }}
+                    >
+                      <AttachmentsSection
+                        client={client}
+                        cardId={detailCard.id}
+                        groups={detailAttachmentGroups}
+                        previewRequest={previewRequest}
+                        onPreviewChange={setPreviewRequest}
+                        lightboxUrl={lightboxUrl}
+                        onLightboxChange={setLightboxUrl}
+                        onMarkdownClick={handleMarkdownClick}
+                        onNotify={onNotify}
+                        compact
+                        hideTitle
+                        hideGallery={detailTab !== 'attachments'}
+                      />
+                    </div>
+                  );
+                })()}
 
                 {detailTab === 'highlights' && (
                   <div

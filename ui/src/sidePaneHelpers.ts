@@ -52,7 +52,7 @@ export function getCardRunState(
   return { isRunning, liveRun, columnId, statusText };
 }
 
-const SIDE_PANE_COMMENT_KINDS = new Set([
+const SIDE_PANE_HIGHLIGHT_KINDS = new Set([
   'commented',
   'completed',
   'rejected',
@@ -63,32 +63,24 @@ const SIDE_PANE_COMMENT_KINDS = new Set([
 ]);
 
 /**
- * Returns recent human/agent comments and notable outcomes (newest first)
- * for display in the Side Pane card detail view.
- */
-export function getRecentSidePaneComments(events?: TabbyEvent[], limit = 8): TabbyEvent[] {
-  if (!events || events.length === 0) return [];
-  const out: TabbyEvent[] = [];
-  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) {
-    const ev = events[i];
-    if (
-      SIDE_PANE_COMMENT_KINDS.has(ev.kind) ||
-      (ev.kind === 'moved' && Boolean(ev.body?.trim()))
-    ) {
-      out.push(ev);
-    }
-  }
-  return out;
-}
-
-/**
  * Returns high-signal activity highlights (newest first) for the Side Pane:
  * comments, QA/stage verdicts, rejections, bounces, escalations, failures,
  * environment blockers, and move notes. Noisy lifecycle churn (created,
  * claimed, released, updated, un-noted moves) is omitted.
  */
 export function getSidePaneHighlights(events?: TabbyEvent[], limit = 25): TabbyEvent[] {
-  return getRecentSidePaneComments(events, limit);
+  if (!events || events.length === 0) return [];
+  const out: TabbyEvent[] = [];
+  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) {
+    const ev = events[i];
+    if (
+      SIDE_PANE_HIGHLIGHT_KINDS.has(ev.kind) ||
+      (ev.kind === 'moved' && Boolean(ev.body?.trim()))
+    ) {
+      out.push(ev);
+    }
+  }
+  return out;
 }
 
 /**

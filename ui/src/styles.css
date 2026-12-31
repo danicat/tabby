@@ -6406,6 +6406,10 @@ body.tabby-inline-mode {
   transition: color 120ms ease;
 }
 
+.tabby-media-file-row-trigger svg {
+  flex-shrink: 0;
+}
+
 .tabby-media-file-row-trigger:hover .tabby-media-file-row-name {
   color: var(--ui-accent);
 }

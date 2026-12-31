@@ -277,8 +277,19 @@ test.describe('SidePaneView', () => {
     await expect(frame.getByRole('button', { name: 'Move', exact: true })).toBeVisible();
     await expect(frame.getByRole('button', { name: 'Stop run' })).toBeVisible();
 
-    // Attachments tab is selected by default; image sits ahead of compact single-line file row.
-    await expect(frame.getByRole('tab', { name: /Attachments/ })).toHaveAttribute('aria-selected', 'true');
+    // Attachments tab is selected by default with roving tabIndex and scoped aria-controls.
+    const attachmentsTab = frame.getByRole('tab', { name: /Attachments/ });
+    const highlightsTab = frame.getByRole('tab', { name: /Highlights/ });
+    const specTab = frame.getByRole('tab', { name: 'Spec' });
+
+    await expect(attachmentsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(attachmentsTab).toHaveAttribute('tabindex', '0');
+    await expect(attachmentsTab).toHaveAttribute('aria-controls', 'tabby-sp-panel-attachments');
+    await expect(highlightsTab).toHaveAttribute('tabindex', '-1');
+    await expect(highlightsTab).not.toHaveAttribute('aria-controls');
+    await expect(specTab).toHaveAttribute('tabindex', '-1');
+    await expect(specTab).not.toHaveAttribute('aria-controls');
+
     const shotImg = frame.locator('.tabby-media-grid.is-compact img[alt="sidepane-shot.png"]');
     await expect(shotImg).toBeVisible();
     const compactFileRow = frame.locator('.tabby-media-file-row-compact', { hasText: 'qa-notes.md' });
@@ -292,8 +303,29 @@ test.describe('SidePaneView', () => {
     await previewDialog.getByRole('button', { name: 'Close preview' }).click();
     await expect(previewDialog).toHaveCount(0);
 
+    // Keyboard navigation (ArrowRight, End, Home, ArrowLeft) moves focus and selection.
+    await attachmentsTab.focus();
+    await attachmentsTab.press('ArrowRight');
+    await expect(highlightsTab).toBeFocused();
+    await expect(highlightsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(highlightsTab).toHaveAttribute('tabindex', '0');
+    await expect(highlightsTab).toHaveAttribute('aria-controls', 'tabby-sp-panel-highlights');
+    await expect(attachmentsTab).toHaveAttribute('tabindex', '-1');
+    await expect(attachmentsTab).not.toHaveAttribute('aria-controls');
+    await expect(frame.locator('#tabby-sp-panel-attachments')).toHaveCount(0);
+
+    await highlightsTab.press('End');
+    await expect(specTab).toBeFocused();
+    await expect(specTab).toHaveAttribute('aria-selected', 'true');
+    await specTab.press('Home');
+    await expect(attachmentsTab).toBeFocused();
+    await expect(attachmentsTab).toHaveAttribute('aria-selected', 'true');
+    await attachmentsTab.press('ArrowLeft');
+    await expect(specTab).toBeFocused();
+    await specTab.press('ArrowLeft');
+    await expect(highlightsTab).toBeFocused();
+
     // Highlights tab shows only high-signal highlights with no Highlights/All toggle or EXECUTION SUMMARY.
-    await frame.getByRole('tab', { name: /Highlights/ }).click();
     const highlightList = frame.locator('ol.tabby-sp-highlight-list');
     await expect(highlightList).toContainText('All UI smoke tests passed cleanly.');
     await expect(highlightList).toContainText('Looks calm and readable.');

@@ -34,7 +34,6 @@ const modURL = `data:text/javascript;base64,${Buffer.from(transpiled, 'utf8').to
 const {
   resolveLayoutMode,
   getCardRunState,
-  getRecentSidePaneComments,
   getSidePaneHighlights,
   resolveDefaultSidePaneTab,
   orderSidePaneAttachments,
@@ -118,29 +117,7 @@ test('getCardRunState detects live runs and active_run leases with cleaned statu
   assert.equal(idleState.isRunning, false);
 });
 
-test('getRecentSidePaneComments returns newest comments and noted moves first', () => {
-  const events = [
-    { id: 'e1', card_id: 'T-1', author: 'human', kind: 'created', timestamp: '2026-12-31T10:00:00Z' },
-    { id: 'e2', card_id: 'T-1', author: 'human', kind: 'moved', timestamp: '2026-12-31T10:01:00Z' },
-    { id: 'e3', card_id: 'T-1', author: 'human', kind: 'commented', body: 'First note', timestamp: '2026-12-31T10:02:00Z' },
-    { id: 'e4', card_id: 'T-1', author: 'human', kind: 'moved', body: 'Ready for review', timestamp: '2026-12-31T10:03:00Z' },
-    { id: 'e5', card_id: 'T-1', author: 'agent', kind: 'completed', body: 'All checks green', timestamp: '2026-12-31T10:04:00Z' },
-  ];
-
-  const recent = getRecentSidePaneComments(events, 2);
-  assert.deepEqual(
-    recent.map((e) => e.id),
-    ['e5', 'e4'],
-  );
-
-  const all = getRecentSidePaneComments(events);
-  assert.deepEqual(
-    all.map((e) => e.id),
-    ['e5', 'e4', 'e3'],
-  );
-});
-
-test('getSidePaneHighlights keeps high-signal outcomes and omits noisy lifecycle churn', () => {
+test('getSidePaneHighlights keeps high-signal outcomes, noted moves, and respects limit', () => {
   const events = [
     { id: 'e1', card_id: 'T-1', author: 'agent', kind: 'created', timestamp: '2026-12-31T10:00:00Z' },
     { id: 'e2', card_id: 'T-1', author: 'agent', kind: 'claimed', timestamp: '2026-12-31T10:01:00Z' },
@@ -148,15 +125,22 @@ test('getSidePaneHighlights keeps high-signal outcomes and omits noisy lifecycle
     { id: 'e4', card_id: 'T-1', author: 'human', kind: 'updated', timestamp: '2026-12-31T10:03:00Z' },
     { id: 'e5', card_id: 'T-1', author: 'human', kind: 'moved', timestamp: '2026-12-31T10:04:00Z' },
     { id: 'e6', card_id: 'T-1', author: 'human', kind: 'commented', body: 'Check dark mode', timestamp: '2026-12-31T10:05:00Z' },
-    { id: 'e7', card_id: 'T-1', author: 'agent', kind: 'bounced', body: 'Contrast too low', timestamp: '2026-12-31T10:06:00Z' },
-    { id: 'e8', card_id: 'T-1', author: 'agent', kind: 'completed', body: 'QA passed', timestamp: '2026-12-31T10:07:00Z' },
-    { id: 'e9', card_id: 'T-1', author: 'agent', kind: 'escalated', body: 'Needs sign-off', timestamp: '2026-12-31T10:08:00Z' },
+    { id: 'e7', card_id: 'T-1', author: 'human', kind: 'moved', body: 'Ready for review', timestamp: '2026-12-31T10:05:30Z' },
+    { id: 'e8', card_id: 'T-1', author: 'agent', kind: 'bounced', body: 'Contrast too low', timestamp: '2026-12-31T10:06:00Z' },
+    { id: 'e9', card_id: 'T-1', author: 'agent', kind: 'completed', body: 'QA passed', timestamp: '2026-12-31T10:07:00Z' },
+    { id: 'e10', card_id: 'T-1', author: 'agent', kind: 'escalated', body: 'Needs sign-off', timestamp: '2026-12-31T10:08:00Z' },
   ];
 
   const highlights = getSidePaneHighlights(events);
   assert.deepEqual(
     highlights.map((e) => e.id),
-    ['e9', 'e8', 'e7', 'e6'],
+    ['e10', 'e9', 'e8', 'e7', 'e6'],
+  );
+
+  const limited = getSidePaneHighlights(events, 2);
+  assert.deepEqual(
+    limited.map((e) => e.id),
+    ['e10', 'e9'],
   );
 });
 
