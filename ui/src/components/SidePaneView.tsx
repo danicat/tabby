@@ -226,7 +226,8 @@ export function SidePaneView({
   const [attachedLabel, setAttachedLabel] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  // Detail reject and inline comment composer state.
+  // Detail quick-move, reject, and inline comment composer state.
+  const [moveOpen, setMoveOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [commentDraft, setCommentDraft] = useState('');
@@ -242,6 +243,7 @@ export function SidePaneView({
   }, [showPrompts, view]);
 
   useEffect(() => {
+    setMoveOpen(false);
     setRejectOpen(false);
     setRejectReason('');
     setCommentDraft('');
@@ -298,11 +300,6 @@ export function SidePaneView({
     }
     return map;
   }, [liveRuns]);
-
-  const columnOptions = useMemo(
-    () => board.columns.map((c) => ({ value: c.id, label: c.label })),
-    [board.columns],
-  );
 
   const workspaceOptions = useMemo(() => {
     const distinct = new Set<string>();
@@ -370,6 +367,14 @@ export function SidePaneView({
     () => getRecentSidePaneComments(detailCard?.events),
     [detailCard?.events],
   );
+  const moveColumns = useMemo(
+    () => (detailCard ? board.columns.filter((c) => c.id !== detailCard.column) : []),
+    [board.columns, detailCard],
+  );
+
+  useEffect(() => {
+    setMoveOpen(false);
+  }, [detailCard?.column]);
 
   const checkedCards = useMemo(
     () => cards.filter((c) => checkedIds.has(c.id)),
@@ -507,13 +512,14 @@ export function SidePaneView({
     }
   };
 
-  const handleQuickMove = async (cardId: string, nextColumnId: string) => {
-    if (!nextColumnId || detailCard?.column === nextColumnId) return;
-    const targetCol = board.columns.find((c) => c.id === nextColumnId);
-    if (!targetCol) return;
-    setBusyKey(`move:${cardId}`);
+  const handleQuickMove = async (cardId: string, targetCol: Column) => {
+    if (!detailCard || detailCard.column === targetCol.id) return;
+    setBusyKey(`move:${cardId}:${targetCol.id}`);
     try {
-      await onMoveCard(cardId, targetCol);
+      const moved = await onMoveCard(cardId, targetCol);
+      if (moved) {
+        setMoveOpen(false);
+      }
     } finally {
       setBusyKey(null);
     }
@@ -879,6 +885,7 @@ export function SidePaneView({
                 type="button"
                 class="kit-btn kit-btn-ghost tabby-sm-btn"
                 onClick={() => {
+                  setMoveOpen(false);
                   setRejectOpen(false);
                   onSelectCard(null);
                 }}
@@ -908,26 +915,21 @@ export function SidePaneView({
             ) : detailCard ? (
               <>
                 <div class="tabby-sp-detail-head">
-                  <div class="tabby-sp-move-row">
-                    {!detailCard.archived ? (
-                      <>
-                        <span class="tabby-sp-move-label">Column</span>
-                        <div class="tabby-sp-move-select">
-                          <FilterCombobox
-                            value={detailCard.column}
-                            options={columnOptions}
-                            placeholder="Move to column"
-                            ariaLabel="Move card to column"
-                            compact
-                            disabled={busyKey !== null}
-                            onChange={(nextColId) => void handleQuickMove(detailCard.id, nextColId)}
-                          />
-                        </div>
-                      </>
-                    ) : (
-                      <span class="tabby-sp-col-pill">
-                        {colLabelById.get(detailCard.column) ?? detailCard.column}
-                      </span>
+                  <div class="tabby-sp-status-row">
+                    <span class="tabby-sp-col-pill">
+                      {colLabelById.get(detailCard.column) ?? detailCard.column}
+                    </span>
+                    {!detailCard.archived && moveColumns.length > 0 && (
+                      <button
+                        type="button"
+                        class={`kit-btn tabby-xs-btn tabby-sp-move-trigger${moveOpen ? ' is-open' : ''}`}
+                        aria-expanded={moveOpen}
+                        disabled={busyKey !== null}
+                        onClick={() => setMoveOpen((v) => !v)}
+                      >
+                        <IconArrowRight size={11} />
+                        <span>Move</span>
+                      </button>
                     )}
                   </div>
                   <h2 class="tabby-sp-card-title">{detailCard.title}</h2>
@@ -943,6 +945,39 @@ export function SidePaneView({
                     ))}
                   </div>
                 </div>
+
+                {moveOpen && !detailCard.archived && moveColumns.length > 0 && (
+                  <div class="tabby-sp-move-panel" role="region" aria-label="Move card to column">
+                    <div class="tabby-sp-move-panel-head">
+                      <span class="tabby-sp-move-panel-title">Move card to</span>
+                      <button
+                        type="button"
+                        class="kit-btn kit-btn-ghost tabby-xs-btn"
+                        disabled={busyKey !== null}
+                        onClick={() => setMoveOpen(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <div class="tabby-sp-move-options">
+                      {moveColumns.map((col) => {
+                        const isMovingThis = busyKey === `move:${detailCard.id}:${col.id}`;
+                        return (
+                          <button
+                            key={col.id}
+                            type="button"
+                            class="kit-btn tabby-sm-btn tabby-sp-move-option"
+                            disabled={busyKey !== null}
+                            onClick={() => void handleQuickMove(detailCard.id, col)}
+                          >
+                            <IconArrowRight size={11} />
+                            <span>{isMovingThis ? `Moving to ${col.label}...` : col.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {detailRunState?.isRunning && (
                   <div class="tabby-sp-run-banner" role="status">

@@ -6202,26 +6202,55 @@ body.tabby-inline-mode {
   padding: 0 13px;
 }
 
-.tabby-sp-move-row {
+.tabby-sp-status-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.tabby-sp-move-label {
+.tabby-sp-move-trigger {
+  gap: 4px;
+}
+
+.tabby-sp-move-trigger.is-open {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.tabby-sp-move-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-ring);
+  background-color: var(--ui-surface);
+}
+
+.tabby-sp-move-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tabby-sp-move-panel-title {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--ui-text-muted);
-  flex: 0 0 auto;
+  color: var(--ui-text-secondary);
 }
 
-.tabby-sp-move-select {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 220px;
+.tabby-sp-move-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tabby-sp-move-option {
+  gap: 5px;
 }
 
 .tabby-sp-run-banner {
