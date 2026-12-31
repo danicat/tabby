@@ -296,6 +296,30 @@ func HasTag(tags []string, target string) bool {
 	return false
 }
 
+// CardSkipsGitGates reports whether any tag on cardTags matches a TagDef with SkipGitGates enabled.
+func CardSkipsGitGates(cardTags []string, tagDefs []TagDef) bool {
+	if len(cardTags) == 0 || len(tagDefs) == 0 {
+		return false
+	}
+	skipKeys := make(map[string]bool, len(tagDefs))
+	for _, td := range tagDefs {
+		if td.SkipGitGates {
+			if key := strings.ToLower(strings.TrimSpace(td.Name)); key != "" {
+				skipKeys[key] = true
+			}
+		}
+	}
+	if len(skipKeys) == 0 {
+		return false
+	}
+	for _, raw := range cardTags {
+		if skipKeys[strings.ToLower(strings.TrimSpace(raw))] {
+			return true
+		}
+	}
+	return false
+}
+
 // NormalizeArchiveOutcome validates an archive outcome ("completed" or "aborted").
 // When omitted, cards in a marks_done column default to "completed"; others default to "aborted".
 func NormalizeArchiveOutcome(raw ArchiveOutcome, marksDone bool) (ArchiveOutcome, error) {

@@ -52,7 +52,7 @@ import type { ConfirmRequest } from './ConfirmDialog';
 import { DependencyPicker } from './DependencyPicker';
 import { createMarkdownClickHandler } from './markdownInteraction';
 import { RunInspector, type RunInspectorTab } from './RunInspector';
-import { WorkspaceBadge } from './SharedControls';
+import { GitGateStatusNotice, WorkspaceBadge } from './SharedControls';
 import { TagPicker } from './TagPicker';
 import { WorkspaceSelect } from './WorkspaceSelect';
 import { FilterCombobox } from './FilterCombobox';
@@ -1013,6 +1013,12 @@ export function CardDrawer({
                       onChange={setEditTags}
                     />
                   </div>
+
+                  <GitGateStatusNotice
+                    environment={editEnvironment}
+                    selectedTags={editTags}
+                    tags={tags}
+                  />
 
                   <div class="kit-field">
                     <span class="kit-label">Depends on</span>

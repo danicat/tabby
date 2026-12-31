@@ -1171,18 +1171,19 @@ func TestTagsMCPConfigSyncAndNotifications(t *testing.T) {
 		t.Fatalf("app_sync after card create failed: %+v", syncPreTag)
 	}
 
-	// save_tag stores normalized metadata, bumps revision, returns tag + tags, and notifies subscribers.
+	// save_tag stores normalized metadata including tag_skip_git_gates, bumps revision, returns tag + tags, and notifies subscribers.
 	res, saveOut := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{
-		"action":          "save_tag",
-		"tag_name":        "Area/UI",
-		"tag_color":       "#FFFFFF",
-		"tag_background":  "#2563EB",
-		"tag_description": "User interface work",
+		"action":             "save_tag",
+		"tag_name":           "Area/UI",
+		"tag_color":          "#FFFFFF",
+		"tag_background":     "#2563EB",
+		"tag_description":    "User interface work",
+		"tag_skip_git_gates": true,
 	})
 	if res.IsError || !saveOut.OK || saveOut.Tag == nil || saveOut.Tags == nil || len(*saveOut.Tags) != defaultTagCount+1 {
 		t.Fatalf("save_tag failed: %+v %+v", res, saveOut)
 	}
-	if saveOut.Tag.Name != "Area/UI" || saveOut.Tag.Color != "#ffffff" || saveOut.Tag.Background != "#2563eb" || saveOut.Tag.Description != "User interface work" {
+	if saveOut.Tag.Name != "Area/UI" || saveOut.Tag.Color != "#ffffff" || saveOut.Tag.Background != "#2563eb" || saveOut.Tag.Description != "User interface work" || !saveOut.Tag.SkipGitGates {
 		t.Fatalf("unexpected saved tag: %+v", saveOut.Tag)
 	}
 	if saveOut.Board == nil || saveOut.Board.Revision <= syncPreTag.Revision {
@@ -1546,6 +1547,9 @@ func TestReadablePlainTextForAllReadTools(t *testing.T) {
 	tagText := resultText(t, res)
 	if !strings.Contains(tagText, "- bug | color: #ffffff | background: #dc2626 | description: Defect report") {
 		t.Errorf("list_tags text unexpected:\n%s", tagText)
+	}
+	if !strings.Contains(tagText, "- no-code |") || !strings.Contains(tagText, "skip_git_gates: true") {
+		t.Errorf("expected no-code to report skip_git_gates: true in list_tags text:\n%s", tagText)
 	}
 
 	// 7. Board query >50 cards cap & truncation hint

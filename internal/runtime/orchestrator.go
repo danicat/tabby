@@ -1094,12 +1094,23 @@ func (o *Orchestrator) ingestRunAttachments(ctx context.Context, workDir string,
 	return refs, warnings
 }
 
+func (o *Orchestrator) cardSkipsGitGates(ctx context.Context, card domain.Card) bool {
+	if len(card.Tags) == 0 {
+		return false
+	}
+	tagDefs, err := o.cfg.Repo.ListTags(ctx)
+	if err != nil {
+		return false
+	}
+	return domain.CardSkipsGitGates(card.Tags, tagDefs)
+}
+
 func (o *Orchestrator) runQualityGates(
 	ctx context.Context, col domain.Column, card domain.Card,
 	env domain.Environment, summary string, facts *domain.FactStrip,
 ) (backend.VerdictOutcome, string) {
 	usesGit := env.Mode == domain.EnvModeGit || env.Mode == domain.EnvModeWorktree
-	noCode := domain.HasTag(card.Tags, "no-code")
+	skipGitGates := usesGit && o.cardSkipsGitGates(ctx, card)
 
 	if !o.workspaceReady(env.Path) {
 		if len(col.Gates) > 0 {
@@ -1120,7 +1131,7 @@ func (o *Orchestrator) runQualityGates(
 				}
 			}
 		}
-		if col.RequireDiff && usesGit && !noCode && strings.TrimSpace(facts.DiffStat) == "" {
+		if col.RequireDiff && usesGit && !skipGitGates && strings.TrimSpace(facts.DiffStat) == "" {
 			return backend.VerdictReject, withWorkerSummary("Cannot advance: remote backend reported no code diff. Commit your changes or switch the card environment mode to Folder.", summary)
 		}
 		return backend.VerdictAdvance, summary
@@ -1138,7 +1149,7 @@ func (o *Orchestrator) runQualityGates(
 		}
 	}
 
-	if !usesGit || noCode {
+	if !usesGit || skipGitGates {
 		return backend.VerdictAdvance, summary
 	}
 
@@ -1188,7 +1199,7 @@ func (o *Orchestrator) applyAdvance(ctx, runCtx context.Context, board domain.Bo
 		o.escalate(ctx, col, card, leaseRunID, fmt.Sprintf("Stage passed; explicit sign-off required to enter %q: %s", nextCol.Label, summary), facts, media)
 		return
 	}
-	if col.AutoMerge && env.Mode == domain.EnvModeWorktree && !domain.HasTag(card.Tags, "no-code") && o.workspaceReady(env.Path) {
+	if col.AutoMerge && env.Mode == domain.EnvModeWorktree && !o.cardSkipsGitGates(ctx, card) && o.workspaceReady(env.Path) {
 		if _, err := o.cfg.Workspace.ValidateGitRepo(runCtx, env.Path); err != nil {
 			o.applyReject(ctx, board, col, card, leaseRunID, withWorkerSummary(fmt.Sprintf("Auto-merge failed: %v", err), summary), facts, media)
 			return

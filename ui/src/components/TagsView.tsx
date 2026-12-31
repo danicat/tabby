@@ -37,6 +37,7 @@ interface TagsViewProps {
     color?: string;
     background?: string;
     description?: string;
+    skip_git_gates?: boolean;
   }) => Promise<void>;
   onDeleteTag: (name: string) => Promise<void>;
   onEditingChange?: (editing: boolean) => void;
@@ -63,6 +64,7 @@ export function TagsView({
   const [color, setColor] = useState('');
   const [background, setBackground] = useState('');
   const [description, setDescription] = useState('');
+  const [skipGitGates, setSkipGitGates] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -114,6 +116,7 @@ export function TagsView({
     setColor('');
     setBackground('');
     setDescription('');
+    setSkipGitGates(false);
     setError(null);
     setConfirmDelete(false);
     setEditor({ kind: 'new', prefilled: Boolean(prefillName) });
@@ -124,6 +127,7 @@ export function TagsView({
     setColor(tag.color ?? '');
     setBackground(tag.background ?? '');
     setDescription(tag.description ?? '');
+    setSkipGitGates(Boolean(tag.skip_git_gates));
     setError(null);
     setConfirmDelete(false);
     setEditor({ kind: 'edit', originalName: tag.name });
@@ -190,6 +194,7 @@ export function TagsView({
         color: trimmedColor,
         background: trimmedBg,
         description: trimmedDesc,
+        skip_git_gates: skipGitGates,
       });
       setConfirmDelete(false);
       setEditor({ kind: 'list' });
@@ -278,6 +283,9 @@ export function TagsView({
                 def: previewDef,
                 class: 'tabby-tag-preview-pill',
               })}
+              {skipGitGates && (
+                <span class="tabby-tag-gate-badge">Skips Git gates</span>
+              )}
               {description.trim() && (
                 <span class="tabby-tag-preview-desc">{description.trim()}</span>
               )}
@@ -403,6 +411,26 @@ export function TagsView({
             </label>
           </div>
 
+          <label class="tabby-settings-toggle-row">
+            <input
+              id="tag-skip-git-gates-input"
+              type="checkbox"
+              class="tabby-inline-checkbox"
+              checked={skipGitGates}
+              disabled={saving}
+              onChange={(e) => {
+                setSkipGitGates((e.target as HTMLInputElement).checked);
+                if (error) setError(null);
+              }}
+            />
+            <span class="tabby-settings-toggle-copy">
+              <span class="kit-label">Skip Git gates</span>
+              <span class="tabby-muted-text">
+                Cards with this tag skip diff, clean-tree, and auto-merge checks. Column verification commands still run.
+              </span>
+            </span>
+          </label>
+
           <label class="kit-field">
             <span class="kit-label">Description</span>
             <textarea
@@ -524,6 +552,9 @@ export function TagsView({
               <article key={tag.name} class="tabby-tag-card" data-tag-name={tag.name}>
                 <div class="tabby-tag-card-start">
                   {renderTagPill({ name: tag.name, def: tag, class: 'tabby-tag-row-pill' })}
+                  {tag.skip_git_gates && (
+                    <span class="tabby-tag-gate-badge">Skips Git gates</span>
+                  )}
                   {tag.description ? (
                     <span class="tabby-tag-card-desc">{tag.description}</span>
                   ) : (

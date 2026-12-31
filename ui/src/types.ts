@@ -72,6 +72,7 @@ export interface TagDef {
   color?: string;
   background?: string;
   description?: string;
+  skip_git_gates?: boolean;
   updated_at?: string;
 }
 

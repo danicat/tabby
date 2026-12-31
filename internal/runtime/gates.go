@@ -100,12 +100,13 @@ func collectPriorFeedback(card domain.Card) []string {
 	return out
 }
 
-func collectAutomaticChecks(col domain.Column, card domain.Card) []string {
+func collectAutomaticChecks(col domain.Column, card domain.Card, tagDefs []domain.TagDef) []string {
+	skipGit := domain.CardSkipsGitGates(card.Tags, tagDefs)
 	var checks []string
-	if col.RequireDiff && !domain.HasTag(card.Tags, "no-code") {
+	if col.RequireDiff && !skipGit {
 		checks = append(checks, "The workspace must contain code changes relative to the base branch.")
 	}
-	if col.RequireCleanGit {
+	if col.RequireCleanGit && !skipGit {
 		checks = append(checks, "If the workspace is a Git repository, commit all changes so git status is clean.")
 	}
 	for _, g := range col.Gates {
@@ -175,7 +176,7 @@ func buildStagePrompt(col domain.Column, card domain.Card, workflowBody, worktre
 		}
 	}
 
-	if checks := collectAutomaticChecks(col, card); len(checks) > 0 {
+	if checks := collectAutomaticChecks(col, card, tagDefs); len(checks) > 0 {
 		b.WriteString("\n## Automatic Checks\n")
 		for _, c := range checks {
 			fmt.Fprintf(&b, "- %s\n", c)

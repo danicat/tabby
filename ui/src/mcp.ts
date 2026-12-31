@@ -445,6 +445,7 @@ export class TabbyClient {
     tag_color?: string;
     tag_background?: string;
     tag_description?: string;
+    tag_skip_git_gates?: boolean;
     prompt_name?: string;
     prompt_previous_name?: string;
     prompt_body?: string;
@@ -473,6 +474,7 @@ export class TabbyClient {
     color?: string;
     background?: string;
     description?: string;
+    skip_git_gates?: boolean;
   }): Promise<ConfigPayload> {
     return this.config({
       action: 'save_tag',
@@ -480,6 +482,7 @@ export class TabbyClient {
       tag_color: input.color,
       tag_background: input.background,
       tag_description: input.description,
+      tag_skip_git_gates: Boolean(input.skip_git_gates),
     });
   }
 

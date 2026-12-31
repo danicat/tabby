@@ -679,18 +679,19 @@ func TestTagsEmptySaveUpdateDeleteAndNoCardMutation(t *testing.T) {
 		t.Fatalf("CreateCard freeform tags: %+v err=%v", card, err)
 	}
 
-	// SaveTag normalizes name and hex colors, trims description, bumps board revision, and sorts alphabetically.
+	// SaveTag normalizes name and hex colors, trims description, preserves skip_git_gates, bumps board revision, and sorts alphabetically.
 	rev0, _ := s.Revision(ctx)
 	savedZ, err := s.SaveTag(ctx, domain.TagDef{
-		Name:        "  Zeta/Tag ",
-		Color:       "#AABBCC",
-		Background:  "#112233",
-		Description: "  Custom label  ",
+		Name:         "  Zeta/Tag ",
+		Color:        "#AABBCC",
+		Background:   "#112233",
+		Description:  "  Custom label  ",
+		SkipGitGates: true,
 	})
 	if err != nil {
 		t.Fatalf("SaveTag zeta: %v", err)
 	}
-	if savedZ.Name != "Zeta/Tag" || savedZ.Color != "#aabbcc" || savedZ.Background != "#112233" || savedZ.Description != "Custom label" || savedZ.UpdatedAt.IsZero() {
+	if savedZ.Name != "Zeta/Tag" || savedZ.Color != "#aabbcc" || savedZ.Background != "#112233" || savedZ.Description != "Custom label" || !savedZ.SkipGitGates || savedZ.UpdatedAt.IsZero() {
 		t.Fatalf("unexpected saved tag: %+v", savedZ)
 	}
 	rev1, _ := s.Revision(ctx)
@@ -706,13 +707,13 @@ func TestTagsEmptySaveUpdateDeleteAndNoCardMutation(t *testing.T) {
 	}
 	defaultCount := len(domain.DefaultTags())
 	list, err := s.ListTags(ctx)
-	if err != nil || len(list) != defaultCount+2 || list[0].Name != "alpha:one" || list[len(list)-1].Name != "Zeta/Tag" {
-		t.Fatalf("expected alphabetically sorted tags, got %+v err=%v", list, err)
+	if err != nil || len(list) != defaultCount+2 || list[0].Name != "alpha:one" || list[len(list)-1].Name != "Zeta/Tag" || !list[len(list)-1].SkipGitGates {
+		t.Fatalf("expected alphabetically sorted tags with SkipGitGates persisted, got %+v err=%v", list, err)
 	}
 
-	// Updating an existing tag replaces its fields (including clearing optional colors/description).
+	// Updating an existing tag replaces its fields (including clearing optional colors/description/skip_git_gates).
 	updated, err := s.SaveTag(ctx, domain.TagDef{Name: "zeta/tag", Description: "Updated"})
-	if err != nil || updated.Color != "" || updated.Background != "" || updated.Description != "Updated" {
+	if err != nil || updated.Color != "" || updated.Background != "" || updated.Description != "Updated" || updated.SkipGitGates {
 		t.Fatalf("SaveTag update mismatch: %+v err=%v", updated, err)
 	}
 
@@ -753,6 +754,65 @@ func TestTagsEmptySaveUpdateDeleteAndNoCardMutation(t *testing.T) {
 	afterCard, err := s.GetCard(ctx, card.ID)
 	if err != nil || len(afterCard.Tags) != 2 || afterCard.Tags[0] != "zeta/tag" || afterCard.Tags[1] != "unregistered:label" {
 		t.Fatalf("DeleteTag must not mutate card tags: %+v err=%v", afterCard.Tags, err)
+	}
+}
+
+func TestTagsLegacyNoCodeDefaultsSkipGitGatesAndHonorsExplicitFalse(t *testing.T) {
+	s, dataDir, _ := newTestStore(t)
+	ctx := context.Background()
+	tagsFile := filepath.Join(dataDir, "tags.yaml")
+
+	// Legacy tags.yaml with no-code lacking skip_git_gates must default SkipGitGates to true,
+	// while other tags without skip_git_gates remain false.
+	legacyYAML := `- name: no-code
+  color: "#4c1d95"
+  background: "#ede9fe"
+  description: Legacy non-code tag
+- name: spike
+  description: Exploratory spike
+`
+	if err := os.WriteFile(tagsFile, []byte(legacyYAML), 0o644); err != nil {
+		t.Fatalf("write legacy tags.yaml: %v", err)
+	}
+	list, err := s.ListTags(ctx)
+	if err != nil {
+		t.Fatalf("ListTags legacy: %v", err)
+	}
+	byName := make(map[string]domain.TagDef, len(list))
+	for _, td := range list {
+		byName[td.Name] = td
+	}
+	if !byName["no-code"].SkipGitGates {
+		t.Fatalf("expected legacy no-code without skip_git_gates to default to true, got %+v", byName["no-code"])
+	}
+	if byName["spike"].SkipGitGates {
+		t.Fatalf("expected spike without skip_git_gates to default to false, got %+v", byName["spike"])
+	}
+
+	// Explicit skip_git_gates: false on no-code must be honored on read.
+	explicitFalseYAML := `- name: no-code
+  skip_git_gates: false
+`
+	if err := os.WriteFile(tagsFile, []byte(explicitFalseYAML), 0o644); err != nil {
+		t.Fatalf("write explicit-false tags.yaml: %v", err)
+	}
+	list, err = s.ListTags(ctx)
+	if err != nil || len(list) != 1 || list[0].Name != "no-code" || list[0].SkipGitGates {
+		t.Fatalf("expected explicit skip_git_gates: false on no-code to be honored, got %+v err=%v", list, err)
+	}
+
+	// Saving no-code with SkipGitGates: false via SaveTag must persist explicit false across reloads.
+	saved, err := s.SaveTag(ctx, domain.TagDef{
+		Name:         "no-code",
+		Description:  "Explicitly enforce Git gates",
+		SkipGitGates: false,
+	})
+	if err != nil || saved.SkipGitGates {
+		t.Fatalf("SaveTag no-code false: %+v err=%v", saved, err)
+	}
+	reloaded, err := s.ListTags(ctx)
+	if err != nil || len(reloaded) != 1 || reloaded[0].SkipGitGates {
+		t.Fatalf("expected saved SkipGitGates=false on no-code to persist across reload, got %+v err=%v", reloaded, err)
 	}
 }
 

@@ -542,10 +542,11 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 
 	case "save_tag":
 		saved, err := s.repo.SaveTag(ctx, domain.TagDef{
-			Name:        in.TagName,
-			Color:       in.TagColor,
-			Background:  in.TagBackground,
-			Description: in.TagDescription,
+			Name:         in.TagName,
+			Color:        in.TagColor,
+			Background:   in.TagBackground,
+			Description:  in.TagDescription,
+			SkipGitGates: in.TagSkipGitGates,
 		})
 		if err != nil {
 			return toolErr[ConfigOutput](err)

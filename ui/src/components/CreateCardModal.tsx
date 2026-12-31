@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { IconClose } from '../icons';
 import type { Board, CardEnvironment, CardSummary, DiscoveredWorkspace, TagDef } from '../types';
 import { DependencyPicker } from './DependencyPicker';
+import { GitGateStatusNotice } from './SharedControls';
 import { TagPicker } from './TagPicker';
 import { WorkspaceSelect } from './WorkspaceSelect';
 import { FilterCombobox } from './FilterCombobox';
@@ -205,6 +206,12 @@ export function CreateCardModal({
               onChange={setSelectedTags}
             />
           </div>
+
+          <GitGateStatusNotice
+            environment={environment}
+            selectedTags={selectedTags}
+            tags={tags}
+          />
 
           <div class="kit-field">
             <span class="kit-label">Depends on</span>

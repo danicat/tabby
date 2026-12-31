@@ -322,3 +322,44 @@ func TestMiniAppsSettingsDefaultsMergeAndValidation(t *testing.T) {
 		t.Fatal("expected ValidateSettings to reject unknown mini-app ID")
 	}
 }
+
+func TestCardSkipsGitGatesAndDefaultTags(t *testing.T) {
+	defaults := domain.DefaultTags()
+	var foundNoCode, foundSpike bool
+	for _, td := range defaults {
+		switch td.Name {
+		case "no-code":
+			foundNoCode = true
+			if !td.SkipGitGates {
+				t.Fatal("expected default no-code tag to have SkipGitGates=true")
+			}
+		case "spike":
+			foundSpike = true
+			if td.SkipGitGates {
+				t.Fatal("expected default spike tag to have SkipGitGates=false")
+			}
+		}
+	}
+	if !foundNoCode || !foundSpike {
+		t.Fatalf("expected no-code and spike in DefaultTags, got %+v", defaults)
+	}
+
+	if !domain.CardSkipsGitGates([]string{"NO-CODE"}, defaults) {
+		t.Fatal("expected case-insensitive match for no-code")
+	}
+	if domain.CardSkipsGitGates([]string{"spike", "feature"}, defaults) {
+		t.Fatal("expected spike+feature not to skip git gates by default")
+	}
+	custom := append(defaults, domain.TagDef{Name: "research", SkipGitGates: true})
+	if !domain.CardSkipsGitGates([]string{"feature", " Research "}, custom) {
+		t.Fatal("expected custom research tag with SkipGitGates=true to match")
+	}
+	// Explicitly disabling skip_git_gates on no-code is honored.
+	noCodeDisabled := []domain.TagDef{{Name: "no-code", SkipGitGates: false}}
+	if domain.CardSkipsGitGates([]string{"no-code"}, noCodeDisabled) {
+		t.Fatal("expected no-code with SkipGitGates=false not to skip git gates")
+	}
+	if domain.CardSkipsGitGates(nil, custom) || domain.CardSkipsGitGates([]string{"no-code"}, nil) {
+		t.Fatal("expected empty tags or empty tagDefs to return false")
+	}
+}

@@ -442,11 +442,16 @@ func formatTagsListText(tags []domain.TagDef) string {
 		return sb.String()
 	}
 	for _, t := range tags {
-		fmt.Fprintf(&sb, "- %s | color: %s | background: %s | description: %s\n",
+		suffix := ""
+		if t.SkipGitGates {
+			suffix = " | skip_git_gates: true"
+		}
+		fmt.Fprintf(&sb, "- %s | color: %s | background: %s | description: %s%s\n",
 			t.Name,
 			dashIfEmpty(t.Color),
 			dashIfEmpty(t.Background),
 			dashIfEmpty(t.Description),
+			suffix,
 		)
 	}
 	return capPlainText(strings.TrimRight(sb.String(), "\n"), maxPlainTextBytes)
@@ -484,15 +489,19 @@ func formatTagSummaryLine(t domain.TagDef) string {
 	case bg != "":
 		style = bg
 	}
+	suffix := ""
+	if t.SkipGitGates {
+		suffix = " [skips Git gates]"
+	}
 	switch {
 	case style != "" && desc != "":
-		return fmt.Sprintf("- %s: %s - %s", t.Name, style, desc)
+		return fmt.Sprintf("- %s%s: %s - %s", t.Name, suffix, style, desc)
 	case style != "":
-		return fmt.Sprintf("- %s: %s", t.Name, style)
+		return fmt.Sprintf("- %s%s: %s", t.Name, suffix, style)
 	case desc != "":
-		return fmt.Sprintf("- %s: %s", t.Name, desc)
+		return fmt.Sprintf("- %s%s: %s", t.Name, suffix, desc)
 	default:
-		return fmt.Sprintf("- %s", t.Name)
+		return fmt.Sprintf("- %s%s", t.Name, suffix)
 	}
 }
 

@@ -31,6 +31,15 @@ func (s *Store) tagsPath() string {
 	return filepath.Join(s.dataDir, "tags.yaml")
 }
 
+type storedTagDef struct {
+	Name         string    `yaml:"name"`
+	Color        string    `yaml:"color,omitempty"`
+	Background   string    `yaml:"background,omitempty"`
+	Description  string    `yaml:"description,omitempty"`
+	SkipGitGates *bool     `yaml:"skip_git_gates,omitempty"`
+	UpdatedAt    time.Time `yaml:"updated_at,omitempty"`
+}
+
 func (s *Store) readTagsLocked() ([]domain.TagDef, error) {
 	raw, err := os.ReadFile(s.tagsPath())
 	if err != nil {
@@ -41,21 +50,30 @@ func (s *Store) readTagsLocked() ([]domain.TagDef, error) {
 		}
 		return nil, err
 	}
-	var list []domain.TagDef
+	var list []storedTagDef
 	if err := yaml.Unmarshal(raw, &list); err != nil {
 		return nil, fmt.Errorf("parse tags.yaml: %w", err)
 	}
 	out := make([]domain.TagDef, 0, len(list))
-	for _, t := range list {
-		name := strings.TrimSpace(t.Name)
+	for _, st := range list {
+		name := strings.TrimSpace(st.Name)
 		if name == "" {
 			continue
 		}
-		t.Name = name
-		t.Color = strings.ToLower(strings.TrimSpace(t.Color))
-		t.Background = strings.ToLower(strings.TrimSpace(t.Background))
-		t.Description = strings.TrimSpace(t.Description)
-		out = append(out, t)
+		skipGitGates := false
+		if st.SkipGitGates != nil {
+			skipGitGates = *st.SkipGitGates
+		} else if strings.EqualFold(name, "no-code") {
+			skipGitGates = true
+		}
+		out = append(out, domain.TagDef{
+			Name:         name,
+			Color:        strings.ToLower(strings.TrimSpace(st.Color)),
+			Background:   strings.ToLower(strings.TrimSpace(st.Background)),
+			Description:  strings.TrimSpace(st.Description),
+			SkipGitGates: skipGitGates,
+			UpdatedAt:    st.UpdatedAt,
+		})
 	}
 	sortTags(out)
 	return out, nil
@@ -63,7 +81,23 @@ func (s *Store) readTagsLocked() ([]domain.TagDef, error) {
 
 func (s *Store) writeTagsLocked(list []domain.TagDef) error {
 	sortTags(list)
-	raw, err := yaml.Marshal(list)
+	stored := make([]storedTagDef, 0, len(list))
+	for _, t := range list {
+		var skip *bool
+		if t.SkipGitGates || strings.EqualFold(t.Name, "no-code") {
+			v := t.SkipGitGates
+			skip = &v
+		}
+		stored = append(stored, storedTagDef{
+			Name:         t.Name,
+			Color:        t.Color,
+			Background:   t.Background,
+			Description:  t.Description,
+			SkipGitGates: skip,
+			UpdatedAt:    t.UpdatedAt,
+		})
+	}
+	raw, err := yaml.Marshal(stored)
 	if err != nil {
 		return err
 	}

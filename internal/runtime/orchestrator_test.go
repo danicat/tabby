@@ -1134,6 +1134,138 @@ func TestStagePromptInjectsTagDescriptions(t *testing.T) {
 	}
 }
 
+func TestSkipGitGatesConfigurablePerTag(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	st := newTestStore(t)
+	repo := initGitRepo(t)
+	wt, err := localbe.NewWorktreeManager(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewWorktreeManager: %v", err)
+	}
+
+	// Configure a custom "research" tag with skip_git_gates=true.
+	if _, err := st.SaveTag(ctx, domain.TagDef{
+		Name:         "research",
+		Description:  "Deliver written findings; no Git diff required.",
+		SkipGitGates: true,
+	}); err != nil {
+		t.Fatalf("SaveTag research: %v", err)
+	}
+
+	saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+		{ID: "triage", Label: "Triage", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+		{
+			ID: "build", Label: "Build", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay,
+			RequireDiff: true, RequireCleanGit: true, MaxRetries: 5, RejectTo: "triage",
+			Gates: []domain.GateCmd{{Name: "report-exists", Command: "test -f report.md", Timeout: 10 * time.Second}},
+		},
+		{
+			ID: "ship", Label: "Ship", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay,
+			AutoMerge: true, MaxRetries: 5, RejectTo: "triage",
+		},
+		{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+	})
+
+	// Record initial main HEAD to verify AutoMerge is skipped for research cards.
+	baseHeadOut, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git rev-parse HEAD: %v (%s)", err, baseHeadOut)
+	}
+	baseHead := strings.TrimSpace(string(baseHeadOut))
+
+	card, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "Research caching options",
+		Column:      "build",
+		Tags:        []string{"Research"},
+		Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		mu       sync.Mutex
+		buildRun int
+		gotRead  string
+	)
+	fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+		workDir, _, err := wt.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+		if err != nil {
+			return backend.RunResult{Err: err, EnvError: true}
+		}
+		if spec.ColumnID == "build" {
+			txt := callWorkerTaskRead(t, runCtx, spec)
+			mu.Lock()
+			buildRun++
+			runNum := buildRun
+			gotRead = txt
+			mu.Unlock()
+			if runNum == 1 {
+				// First attempt: do NOT create report.md so column command gate must still fail.
+				return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "forgot report"}}
+			}
+			// Second attempt: write an UNCOMMITTED report.md (no Git commit, dirty tree).
+			// Column command gate passes; RequireDiff and RequireCleanGit must be skipped.
+			if err := os.WriteFile(filepath.Join(workDir, "report.md"), []byte("# Findings\n"), 0o644); err != nil {
+				return backend.RunResult{Err: err}
+			}
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "wrote report"}}
+		}
+		// Ship stage: AutoMerge must be skipped.
+		return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "shipped research"}}
+	})
+
+	orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+
+	// Attempt 1 must fail the column verification command and reject to triage.
+	waitFor(t, 5*time.Second, func() bool {
+		c, _ := st.GetCard(ctx, card.ID)
+		return c.Column == "triage" && hasEventContaining(c.Events, "rejected", "Deterministic gate failed")
+	}, "column command gate still runs and rejects missing report.md")
+
+	// Move back to build; attempt 2 creates uncommitted report.md and should advance all the way to done.
+	if _, err := st.MoveCards(ctx, domain.MoveCards{CardIDs: []string{card.ID}, ToColumn: "build", Author: domain.AuthorHuman}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		c, _ := st.GetCard(ctx, card.ID)
+		return c.Column == "done"
+	}, "research card skips RequireDiff, RequireCleanGit, and AutoMerge and reaches done")
+
+	// Verify main branch HEAD did not change (AutoMerge was skipped).
+	afterHeadOut, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git rev-parse HEAD after: %v", err)
+	}
+	if strings.TrimSpace(string(afterHeadOut)) != baseHead {
+		t.Fatalf("expected AutoMerge skipped (HEAD %s), got %s", baseHead, strings.TrimSpace(string(afterHeadOut)))
+	}
+
+	// Verify task_read automatic_checks omitted diff and clean-git prompts while keeping the command check.
+	mu.Lock()
+	readSnapshot := gotRead
+	mu.Unlock()
+	if strings.Contains(readSnapshot, "code changes relative to the base branch") {
+		t.Fatalf("expected RequireDiff prompt omitted for skip_git_gates tag, got:\n%s", readSnapshot)
+	}
+	if strings.Contains(readSnapshot, "git status is clean") {
+		t.Fatalf("expected RequireCleanGit prompt omitted for skip_git_gates tag, got:\n%s", readSnapshot)
+	}
+	if !strings.Contains(readSnapshot, "report-exists") {
+		t.Fatalf("expected column command gate prompt preserved, got:\n%s", readSnapshot)
+	}
+
+	cancel()
+	<-done
+}
+
 func TestMaxParallelDispatchAndRunDetail(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

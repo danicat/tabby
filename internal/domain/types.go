@@ -249,13 +249,14 @@ type Workflow struct {
 	UpdatedAt time.Time `json:"updated_at" yaml:"updated_at,omitempty"`
 }
 
-// TagDef stores optional display metadata (colors and description) for any tag name.
+// TagDef stores optional display metadata (colors, description, and Git gate behavior) for any tag name.
 type TagDef struct {
-	Name        string    `json:"name" yaml:"name"`
-	Color       string    `json:"color,omitempty" yaml:"color,omitempty"`
-	Background  string    `json:"background,omitempty" yaml:"background,omitempty"`
-	Description string    `json:"description,omitempty" yaml:"description,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at" yaml:"updated_at,omitempty"`
+	Name         string    `json:"name" yaml:"name"`
+	Color        string    `json:"color,omitempty" yaml:"color,omitempty"`
+	Background   string    `json:"background,omitempty" yaml:"background,omitempty"`
+	Description  string    `json:"description,omitempty" yaml:"description,omitempty"`
+	SkipGitGates bool      `json:"skip_git_gates,omitempty" yaml:"skip_git_gates,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at" yaml:"updated_at,omitempty"`
 }
 
 // Prompt stores a reusable prompt snippet managed in the Prompts drawer
@@ -459,10 +460,11 @@ func DefaultTags() []TagDef {
 			Description: "Implement strictly what the acceptance criteria require without scope creep or unrelated refactors. Cover new behavior with automated tests where appropriate and keep existing checks green.",
 		},
 		{
-			Name:        "no-code",
-			Color:       "#4c1d95",
-			Background:  "#ede9fe",
-			Description: "Non-code task (writing, planning, editorial, or operational work). Deliver the requested written artifact, outline, or decision directly in the card notes or target workspace files; do not require code diffs, build checks, or Git commits unless the card explicitly asks for them.",
+			Name:         "no-code",
+			Color:        "#4c1d95",
+			Background:   "#ede9fe",
+			Description:  "Non-code task (writing, planning, editorial, or operational work). Deliver the requested written artifact, outline, or decision directly in the card notes or target workspace files; do not require code diffs, build checks, or Git commits unless the card explicitly asks for them.",
+			SkipGitGates: true,
 		},
 		{
 			Name:        "release",

@@ -351,7 +351,7 @@ func (s *workerSession) handleTaskRead(ctx context.Context, _ *sdkmcp.CallToolRe
 		LabelGuidance:   collectLabelGuidance(card, s.tagDefs),
 		DependsOn:       card.DependsOn,
 		PriorFeedback:   collectPriorFeedback(card),
-		AutomaticChecks: collectAutomaticChecks(s.col, card),
+		AutomaticChecks: collectAutomaticChecks(s.col, card, s.tagDefs),
 		Instructions:    resolveStageInstructions(s.col, s.workflowBody),
 		Attachments:     s.collectCardAttachments(card),
 	}

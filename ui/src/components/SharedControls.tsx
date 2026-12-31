@@ -15,12 +15,15 @@
  */
 
 import type { JSX } from 'preact';
+import { describeGitGateStatus } from '../gitGates';
 import { IconFolder, IconPause, IconPlay, IconStop } from '../icons';
 import {
   cardAccentIndex,
   workspaceBasename,
+  type CardEnvironment,
   type ColumnState,
   type EnvMode,
+  type TagDef,
 } from '../types';
 
 /**
@@ -140,6 +143,36 @@ export function ColumnStateControls({
       >
         <IconStop size={iconSize} />
       </button>
+    </div>
+  );
+}
+
+export interface GitGateStatusNoticeProps {
+  environment: CardEnvironment | null | undefined;
+  selectedTags: readonly string[] | undefined;
+  tags: readonly TagDef[];
+}
+
+/**
+ * Displays whether automatic Git diff, clean-tree, and auto-merge gates will
+ * run or be skipped for the card currently being created or edited.
+ */
+export function GitGateStatusNotice({
+  environment,
+  selectedTags,
+  tags,
+}: GitGateStatusNoticeProps): JSX.Element | null {
+  const status = describeGitGateStatus(environment, selectedTags, tags);
+  if (status.state === 'none') return null;
+
+  return (
+    <div
+      class={`tabby-git-gate-status is-${status.state}`}
+      role="status"
+      aria-live="polite"
+    >
+      <span class="tabby-git-gate-status-badge">{status.headline}</span>
+      <span class="tabby-git-gate-status-detail">{status.detail}</span>
     </div>
   );
 }

@@ -1186,6 +1186,66 @@
   padding: 3px 10px;
 }
 
+.tabby-tag-gate-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--ui-warning-fg);
+  background-color: var(--ui-warning-bg);
+  border: 1px solid var(--ui-warning-border);
+}
+
+.tabby-git-gate-status {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tabby-git-gate-status.is-skipped {
+  background-color: var(--ui-warning-bg);
+  border-color: var(--ui-warning-border);
+}
+
+.tabby-git-gate-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ui-text);
+  background-color: var(--ui-surface-raised);
+  border: 1px solid var(--ui-border-subtle);
+}
+
+.tabby-git-gate-status.is-skipped .tabby-git-gate-status-badge {
+  color: var(--ui-warning-fg);
+  border-color: var(--ui-warning-border);
+}
+
+.tabby-git-gate-status-detail {
+  color: var(--ui-text-secondary);
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.tabby-git-gate-status.is-skipped .tabby-git-gate-status-detail {
+  color: var(--ui-warning-fg);
+}
+
 .tabby-tag-card-desc {
   font-size: 13px;
   color: var(--ui-text-secondary);

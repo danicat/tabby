@@ -232,6 +232,7 @@ type ConfigInput struct {
 	TagColor           string          `json:"tag_color,omitempty" jsonschema:"Optional 6-digit hex text color (for example #ffffff) for save_tag."`
 	TagBackground      string          `json:"tag_background,omitempty" jsonschema:"Optional 6-digit hex background color (for example #2563eb) for save_tag."`
 	TagDescription     string          `json:"tag_description,omitempty" jsonschema:"Optional plain-English description or mini-prompt (no length limit) for save_tag. Shown on hover and injected into automated runner task prompts when a card has this tag."`
+	TagSkipGitGates    bool            `json:"tag_skip_git_gates,omitempty" jsonschema:"When true for save_tag, cards carrying this tag skip automatic Git quality gates (require_diff, require_clean_git, and auto_merge) while still running column verification commands."`
 	PromptName         string          `json:"prompt_name,omitempty" jsonschema:"Reusable prompt name (for example PO: Game Studio). Required for save_prompt and delete_prompt."`
 	PromptPreviousName string          `json:"prompt_previous_name,omitempty" jsonschema:"Optional previous prompt name when renaming an existing prompt via save_prompt."`
 	PromptBody         string          `json:"prompt_body,omitempty" jsonschema:"Reusable prompt text to store for save_prompt."`

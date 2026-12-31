@@ -715,6 +715,7 @@ export function useTabbyBoard({
     color?: string;
     background?: string;
     description?: string;
+    skip_git_gates?: boolean;
   }) => {
     const client = clientRef.current;
     if (!client) return;
