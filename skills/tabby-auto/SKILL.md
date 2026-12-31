@@ -22,7 +22,7 @@ Delegate end-to-end monitoring and execution of a specific set of Tabby cards to
 Choose one explicit mode when invoked:
 
 - **Full autopilot (default, `/tabby-auto <scope>`):** Locks a scoped delegation contract for the named cards, runs a recurring `schedule` wakeup timer (default every 10 minutes), promotes unblocked cards as dependencies reach Done, inspects **Approval** cards to approve verified work into **Deploy** or bounce defective work back with concrete rework notes, and pauses for human input on true blockers, ambiguous product decisions, or repeated failures.
-- **Watch-only (`/tabby-auto watch <scope>`):** Monitors the named cards on the same recurring timer and reports progress, escalations, and cards waiting in **Approval**. Never passes `approved: true` or crosses `requires_approval` gates on its own.
+- **Watch-only (`/tabby-auto watch <scope>`):** Monitors the named cards on the same recurring timer and reports progress, unblocked cards ready for promotion, escalations, and cards waiting in **Approval**. Never moves cards, passes `approved: true`, or crosses `requires_approval` gates on its own.
 
 ---
 
@@ -35,7 +35,7 @@ Choose one explicit mode when invoked:
    - Active mode (`full autopilot` or `watch-only`).
    - Exact watched card IDs (frozen as the scope for this run).
    - Timer cadence (default every 10 minutes, or the interval the user requested).
-   - Authorized actions for these cards only (in full autopilot: promoting unblocked cards into execution and approving verified **Approval** cards into **Deploy**; in watch-only: monitoring and surfacing decisions without passing `approved: true`).
+   - Authorized actions for these cards only (in full autopilot: promoting unblocked cards into execution and approving verified **Approval** cards into **Deploy**; in watch-only: monitoring and surfacing decisions without moving cards or passing `approved: true`).
    - If resolving a tag or dependency chain expanded into cards the user did not list by ID, ask the user to confirm the resolved list before crossing any `requires_approval` gate in full autopilot.
 
 ---
@@ -56,16 +56,16 @@ On every wakeup, read the board with `tabby_query` (`view: "board"`, passing `si
 A watched card waiting in a manual ready column is promotable when:
 - `paired` is not `true` (leave paired cards for human-agent pairing).
 - No active automated run holds the card.
-- Every prerequisite ID in `depends_on` is either in a `marks_done` column or archived with outcome `completed`.
+- `blocked_by` is empty (Tabby computes `blocked_by` across both `marks_done` columns and `completed` archived cards, whereas `tabby_query` `view: "board"` excludes archived cards by default).
 - The destination automatic column is in `play` state (never push cards into a `paused` or `stopped` column).
 
-In **full autopilot**, move unblocked cards into the next automatic execution column (`tabby_card`, `action: "move"`, passing `approved: true` only if that column has `requires_approval: true`). In **watch-only** mode, only move a card if the destination column does not require approval; otherwise list it as ready for human promotion.
+In **full autopilot**, move unblocked cards into the next automatic execution column (`tabby_card`, `action: "move"`, passing `approved: true` only if that column has `requires_approval: true`). In **watch-only** mode, never move cards; report unblocked cards as ready for human promotion.
 
 ### 2. Inspect cards in Approval
 
 For every watched card sitting in **Approval** (or any manual review column before **Deploy** / **Done**), call `tabby_query` (`view: "card"`, `card_id: "..."`) and inspect:
 - Acceptance criteria in the description.
-- Engine-verified `facts` (commit SHA, diff stat, and deterministic gate results).
+- Engine-verified `fact_strip` (`head_sha`, `diff_stat`, and `gate_results`).
 - QA verdict comments and attached evidence (screenshots, logs, reports, or documented non-UI proof).
 
 Then act according to the active mode:
@@ -93,7 +93,7 @@ Pause progress on the affected card and notify the human immediately when any of
 - **No destructive or config changes:** Never delete cards, clear or archive columns, edit board/column/workflow/tag settings, unpause `paused`/`stopped` columns, or override an active run lease.
 - **True blockers and repeated failures:** A watched card hits `max_retries`, fails with a merge conflict, lacks credentials or permissions, or bounces twice for the same root cause.
 - **Ambiguous product or design decisions:** Acceptance criteria conflict, trade-offs require a human product decision, or the implementation introduces unexpected scope or breaking changes.
-- **Watch-only gate boundary:** In watch-only mode, never pass `approved: true` on any move.
+- **Watch-only boundary:** In watch-only mode, never move any card or pass `approved: true`.
 
 ---
 
@@ -101,10 +101,10 @@ Pause progress on the affected card and notify the human immediately when any of
 
 At the end of every cycle, check whether the run is finished:
 - Every watched card has reached a `marks_done` column (or been archived as `completed`), **or**
-- Every remaining non-done watched card is waiting on human input (escalated, blocked, `paired: true`, or waiting in **Approval** during watch-only mode) with no active runs and no unblocked work left to promote.
+- Every remaining non-done watched card is waiting on human input (escalated, blocked, `paired: true`, or waiting in **Ready** / **Approval** during watch-only mode) with no active runs and no unblocked work left to promote in full autopilot.
 
 When either condition holds:
-1. Cancel the recurring `schedule` job immediately using `manage_task` (`action: "list"` to locate the schedule task ID, then `action: "kill"`).
+1. Cancel the recurring `schedule` job immediately using `manage_task` (`Action: "list"` to locate the schedule `TaskId`, then `Action: "kill"` with that `TaskId`).
 2. Post a verdict-first final summary (2 to 4 plain-English lines) followed by a compact table:
 
 | Card | Column / Status | Outcome or Next Human Action |
