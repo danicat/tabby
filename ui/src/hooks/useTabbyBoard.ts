@@ -38,6 +38,7 @@ import {
   type LiveRun,
   type OpenTabbyPayload,
   type PlanPayload,
+  type PromptDef,
   type QueryRunsPayload,
   type Settings,
   type TagDef,
@@ -88,6 +89,7 @@ export function useTabbyBoard({
   const [workspaces, setWorkspaces] = useState<DiscoveredWorkspace[]>([]);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [tags, setTags] = useState<TagDef[]>([]);
+  const [prompts, setPrompts] = useState<PromptDef[]>([]);
   const [attention, setAttention] = useState<AttentionItem[]>([]);
   const [liveRuns, setLiveRuns] = useState<LiveRun[]>([]);
   const [archivedCards, setArchivedCards] = useState<CardSummary[]>([]);
@@ -96,6 +98,7 @@ export function useTabbyBoard({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWorkspace, setSelectedWorkspace] = useState('');
   const [selectedTag, setSelectedTag] = useState('');
+  const [pairedOnly, setPairedOnly] = useState(false);
 
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [selectedCard, setSelectedCard] = useState<Card | null>(null);
@@ -128,6 +131,7 @@ export function useTabbyBoard({
     setWorkspaces(payload.workspaces ?? []);
     setWorkflows(payload.workflows ?? []);
     setTags(payload.tags ?? []);
+    setPrompts(payload.prompts ?? []);
     setAttention(payload.attention ?? []);
     setLiveRuns(payload.live_runs ?? []);
 
@@ -249,6 +253,7 @@ export function useTabbyBoard({
       if (res.workspaces) setWorkspaces(res.workspaces);
       if (res.workflows) setWorkflows(res.workflows);
       if (res.tags) setTags(res.tags);
+      if (res.prompts) setPrompts(res.prompts);
       if (res.attention) setAttention(res.attention);
       if (res.live_runs) setLiveRuns(res.live_runs);
       revisionRef.current = res.revision;
@@ -289,6 +294,7 @@ export function useTabbyBoard({
         if (res.workspaces) setWorkspaces(res.workspaces);
         if (res.workflows) setWorkflows(res.workflows);
         if (res.tags) setTags(res.tags);
+        if (res.prompts) setPrompts(res.prompts);
         if (res.attention) setAttention(res.attention);
         if (res.live_runs) setLiveRuns(res.live_runs);
         revisionRef.current = res.revision;
@@ -323,44 +329,69 @@ export function useTabbyBoard({
   }, [phase, syncNow]);
 
   // Direct human moves pass author: "human", approved: true with zero confirmation popup.
+  // If a card has an active automated run, confirm once before stopping the run and moving it.
   const handleMoveCards = useCallback(
     async (
       cardIds: string[],
       targetColumn: Column,
-      opts?: { reason?: string; mediaBlobIds?: string[] },
+      opts?: { reason?: string; mediaBlobIds?: string[]; overrideLease?: boolean },
     ): Promise<boolean> => {
       const client = clientRef.current;
       if (!client || cardIds.length === 0) return false;
-      try {
-        await client.mutateCard({
-          action: 'move',
-          card_ids: cardIds,
-          column: targetColumn.id,
-          reason: opts?.reason?.trim() || undefined,
-          media_blob_ids:
-            opts?.mediaBlobIds && opts.mediaBlobIds.length > 0
-              ? opts.mediaBlobIds
-              : undefined,
-          author: 'human',
-          approved: true,
-        });
-        notify(
-          'success',
-          cardIds.length === 1
-            ? `Moved ${cardIds[0]} to ${targetColumn.label}.`
-            : `Moved ${cardIds.length} cards to ${targetColumn.label}.`,
-        );
-        await refreshBoard();
-        if (selectedCardId && cardIds.includes(selectedCardId)) {
-          await loadCardDetail(selectedCardId);
+      const runningIds = cardIds.filter((id) => {
+        if (liveRuns.some((r) => r.card_id === id)) return true;
+        const summary = cards.find((c) => c.id === id);
+        return Boolean(summary?.active_run);
+      });
+      const executeMove = async (overrideLease: boolean): Promise<boolean> => {
+        try {
+          await client.mutateCard({
+            action: 'move',
+            card_ids: cardIds,
+            column: targetColumn.id,
+            reason: opts?.reason?.trim() || undefined,
+            media_blob_ids:
+              opts?.mediaBlobIds && opts.mediaBlobIds.length > 0
+                ? opts.mediaBlobIds
+                : undefined,
+            author: 'human',
+            approved: true,
+            override_lease: overrideLease || undefined,
+          });
+          notify(
+            'success',
+            cardIds.length === 1
+              ? `Moved ${cardIds[0]} to ${targetColumn.label}.`
+              : `Moved ${cardIds.length} cards to ${targetColumn.label}.`,
+          );
+          await refreshBoard();
+          if (selectedCardId && cardIds.includes(selectedCardId)) {
+            await loadCardDetail(selectedCardId);
+          }
+          return true;
+        } catch (err) {
+          notify('danger', err instanceof Error ? err.message : 'Could not move card.');
+          return false;
         }
-        return true;
-      } catch (err) {
-        notify('danger', err instanceof Error ? err.message : 'Could not move card.');
+      };
+      if (runningIds.length > 0 && !opts?.overrideLease) {
+        onRequestConfirm({
+          title: 'Stop active run and move?',
+          message:
+            runningIds.length === 1
+              ? `${runningIds[0]} has an automated run in progress. Stop the run and move it to ${targetColumn.label}?`
+              : `${runningIds.length} cards have automated runs in progress. Stop them and move to ${targetColumn.label}?`,
+          confirmLabel: 'Stop Run & Move',
+          tone: 'danger',
+          onConfirm: async () => {
+            await executeMove(true);
+          },
+        });
         return false;
       }
+      return executeMove(Boolean(opts?.overrideLease));
     },
-    [notify, refreshBoard, selectedCardId, loadCardDetail],
+    [liveRuns, cards, notify, onRequestConfirm, refreshBoard, selectedCardId, loadCardDetail],
   );
 
   const loadArchivedCards = useCallback(async () => {
@@ -476,27 +507,13 @@ export function useTabbyBoard({
   };
 
   const handleRejectCard = async (card: CardSummary, reason: string) => {
-    const client = clientRef.current;
-    if (!client || !board) return;
+    if (!board) return;
     const target = resolveRejectTarget(board, card.column);
     if (!target) {
       notify('warning', 'No earlier column is available to send this card back to.');
       return;
     }
-    try {
-      await client.mutateCard({
-        action: 'move',
-        card_ids: [card.id],
-        column: target.id,
-        reason,
-        author: 'human',
-        approved: true,
-      });
-      notify('info', `Sent ${card.id} back to ${target.label}.`);
-      await refreshBoard();
-    } catch (err) {
-      notify('danger', err instanceof Error ? err.message : 'Could not send card back.');
-    }
+    await handleMoveCards([card.id], target, { reason });
   };
 
   const handleRetryCard = async (cardId: string) => {
@@ -588,6 +605,7 @@ export function useTabbyBoard({
     environment: CardEnvironment | null;
     tags: string[];
     depends_on: string[];
+    paired?: boolean;
   }) => {
     const client = clientRef.current;
     if (!client) return;
@@ -599,6 +617,7 @@ export function useTabbyBoard({
       environment: input.environment ?? undefined,
       tags: input.tags.length > 0 ? input.tags : undefined,
       depends_on: input.depends_on.length > 0 ? input.depends_on : undefined,
+      paired: input.paired,
       author: 'human',
       approved: true,
     });
@@ -608,6 +627,7 @@ export function useTabbyBoard({
 
   const handleSaveGlobalSettings = async (patch: {
     theme: ThemePreference;
+    show_prompts: boolean;
     default_model: string;
     workspace_roots: string[];
   }) => {
@@ -617,6 +637,7 @@ export function useTabbyBoard({
     const res = await client.config({
       action: 'update',
       theme: nextTheme,
+      show_prompts: patch.show_prompts,
       default_model: patch.default_model,
       workspace_roots: patch.workspace_roots,
     });
@@ -694,6 +715,50 @@ export function useTabbyBoard({
     await refreshBoard();
   };
 
+  const handleSavePrompt = async (input: { name: string; body: string; previous_name?: string }) => {
+    const client = clientRef.current;
+    if (!client) return;
+    const res = await client.savePrompt(input);
+    if (res.prompts) setPrompts(res.prompts);
+    if (res.board) {
+      setBoard(res.board);
+      revisionRef.current = res.board.revision;
+    }
+    notify('success', `Saved prompt ${input.name}.`);
+    await refreshBoard();
+  };
+
+  const handleDeletePrompt = async (name: string) => {
+    const client = clientRef.current;
+    if (!client) return;
+    const res = await client.deletePrompt(name);
+    if (res.prompts) setPrompts(res.prompts);
+    if (res.board) {
+      setBoard(res.board);
+      revisionRef.current = res.board.revision;
+    }
+    notify('success', `Removed prompt ${name}.`);
+    await refreshBoard();
+  };
+
+  const handleUpdateCardPairing = async (
+    cardId: string,
+    patch: { paired?: boolean },
+  ) => {
+    const client = clientRef.current;
+    if (!client) return;
+    await client.mutateCard({
+      action: 'update',
+      card_id: cardId,
+      paired: patch.paired,
+      author: 'human',
+    });
+    await refreshBoard();
+    if (selectedCardId === cardId) {
+      await loadCardDetail(cardId);
+    }
+  };
+
   const handleSaveSingleColumn = async (updated: Column, isNew: boolean) => {
     const client = clientRef.current;
     if (!client || !board) return;
@@ -746,6 +811,7 @@ export function useTabbyBoard({
     setSearchQuery('');
     setSelectedWorkspace('');
     setSelectedTag('');
+    setPairedOnly(false);
   }, []);
 
   const setDragging = useCallback((dragging: boolean) => {
@@ -796,6 +862,7 @@ export function useTabbyBoard({
     const q = searchQuery.trim().toLowerCase();
     return cards.filter((c) => {
       const envPath = c.environment?.path;
+      if (pairedOnly && !c.paired) return false;
       if (selectedWorkspace && envPath !== selectedWorkspace) return false;
       if (selectedTag && !c.tags?.includes(selectedTag)) return false;
       if (!q) return true;
@@ -807,12 +874,13 @@ export function useTabbyBoard({
       if (desc && desc.toLowerCase().includes(q)) return true;
       return false;
     });
-  }, [cards, searchQuery, selectedWorkspace, selectedTag]);
+  }, [cards, searchQuery, selectedWorkspace, selectedTag, pairedOnly]);
 
   const filteredArchivedCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return archivedCards.filter((c) => {
       const envPath = c.environment?.path;
+      if (pairedOnly && !c.paired) return false;
       if (selectedWorkspace && envPath !== selectedWorkspace) return false;
       if (selectedTag && !c.tags?.includes(selectedTag)) return false;
       if (!q) return true;
@@ -822,7 +890,7 @@ export function useTabbyBoard({
       if (c.tags?.some((t) => t.toLowerCase().includes(q))) return true;
       return false;
     });
-  }, [archivedCards, searchQuery, selectedWorkspace, selectedTag]);
+  }, [archivedCards, searchQuery, selectedWorkspace, selectedTag, pairedOnly]);
 
   const activeLiveRun = useMemo(() => {
     if (!selectedCardId) return null;
@@ -841,6 +909,7 @@ export function useTabbyBoard({
     workspaces,
     workflows,
     tags,
+    prompts,
     attention,
     liveRuns,
     searchQuery,
@@ -849,6 +918,8 @@ export function useTabbyBoard({
     setSelectedWorkspace,
     selectedTag,
     setSelectedTag,
+    pairedOnly,
+    setPairedOnly,
     selectedCardId,
     setSelectedCardId,
     selectedCard,
@@ -883,6 +954,9 @@ export function useTabbyBoard({
     handleDeleteWorkflow,
     handleSaveTag,
     handleDeleteTag,
+    handleSavePrompt,
+    handleDeletePrompt,
+    handleUpdateCardPairing,
     handleSaveSingleColumn,
     handleDeleteColumn,
     handleWorkspaceClick,

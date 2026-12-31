@@ -154,12 +154,18 @@ export function FilterCombobox({
         aria-expanded={open}
         aria-autocomplete="list"
         class={compact ? 'tabby-combo-input is-compact' : 'kit-input tabby-combo-input'}
-        placeholder={open ? `Filter ${placeholder.toLowerCase()}...` : placeholder}
+        placeholder={open ? `Filter ${placeholder.replace(/\.+$/, '').toLowerCase()}...` : placeholder}
         data-kit-tooltip={!open ? tooltip : undefined}
         value={displayValue}
         disabled={disabled}
-        onFocus={() => {
-          setOpen(true);
+        onClick={() => {
+          if (!open) {
+            setOpen(true);
+            setQuery('');
+          }
+        }}
+        onBlur={() => {
+          setOpen(false);
           setQuery('');
         }}
         onInput={(e) => {

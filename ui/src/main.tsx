@@ -30,7 +30,9 @@ import { FilterBar } from './components/FilterBar';
 import { FocusView } from './components/FocusView';
 import { Header } from './components/Header';
 import { InlinePlanner } from './components/InlinePlanner';
+import { PromptsView } from './components/PromptsView';
 import { SettingsModal } from './components/SettingsModal';
+import { SidePaneView } from './components/SidePaneView';
 import { TagsView } from './components/TagsView';
 import { WorkflowsView } from './components/WorkflowsView';
 import { useTabbyBoard } from './hooks/useTabbyBoard';
@@ -52,6 +54,12 @@ function AppRoot(): JSX.Element {
     onRequestConfirm: setConfirmReq,
     onColumnDeleted: handleColumnDeleted,
   });
+
+  useEffect(() => {
+    if (viewMode === 'prompts' && !tabby.settings.show_prompts) {
+      setViewMode('board');
+    }
+  }, [viewMode, tabby.settings.show_prompts]);
 
   useEffect(() => {
     if (viewMode === 'archive' && tabby.phase === 'ready') {
@@ -130,16 +138,72 @@ function AppRoot(): JSX.Element {
     );
   }
 
+  // Side-pane pairing companion (aux_pane) when host advertises chat capabilities.
+  if (tabby.board && tabby.clientRef.current?.canPairWithChat()) {
+    return (
+      <>
+        <SidePaneView
+          client={tabby.clientRef.current}
+          board={tabby.board}
+          cards={tabby.cards}
+          prompts={tabby.prompts}
+          showPrompts={Boolean(tabby.settings.show_prompts)}
+          tags={tabby.tags}
+          attention={tabby.attention}
+          selectedCardId={tabby.selectedCardId}
+          selectedCard={tabby.selectedCard}
+          cardLoading={tabby.cardLoading}
+          onSelectCard={tabby.setSelectedCardId}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenNewCard={() => setNewCardOpen(true)}
+          onApproveCard={async (cardId) => {
+            const target = tabby.cards.find((c) => c.id === cardId);
+            if (target) await tabby.handleApproveCard(target);
+          }}
+          onRejectCard={async (cardId, reason) => {
+            const target = tabby.cards.find((c) => c.id === cardId);
+            if (target) await tabby.handleRejectCard(target, reason);
+          }}
+          onUpdateCardPairing={tabby.handleUpdateCardPairing}
+          onSavePrompt={tabby.handleSavePrompt}
+          onDeletePrompt={tabby.handleDeletePrompt}
+          onNotify={tabby.notify}
+        />
+        <CreateCardModal
+          open={newCardOpen}
+          board={tabby.board}
+          allCards={tabby.cards}
+          workspaces={tabby.workspaces}
+          tags={tabby.tags}
+          knownTags={tabby.availableTags}
+          onClose={() => setNewCardOpen(false)}
+          onCreate={tabby.handleCreateCard}
+          onNotify={tabby.notify}
+        />
+        <SettingsModal
+          open={settingsOpen}
+          settings={tabby.settings}
+          board={tabby.board}
+          workspaces={tabby.workspaces}
+          onClose={() => setSettingsOpen(false)}
+          onSaveSettings={tabby.handleSaveGlobalSettings}
+          onNotify={tabby.notify}
+        />
+      </>
+    );
+  }
+
   return (
     <div class="kit-app tabby-app">
       <Header
         viewMode={viewMode}
         attentionCount={tabby.attention.length}
+        showPrompts={Boolean(tabby.settings.show_prompts)}
         onChangeView={setViewMode}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      {tabby.board && viewMode !== 'workflows' && viewMode !== 'tags' && (
+      {tabby.board && viewMode !== 'workflows' && viewMode !== 'tags' && viewMode !== 'prompts' && (
         <FilterBar
           searchQuery={tabby.searchQuery}
           onSearchChange={tabby.setSearchQuery}
@@ -149,6 +213,8 @@ function AppRoot(): JSX.Element {
           availableTags={tabby.availableTags}
           selectedTag={tabby.selectedTag}
           onSelectTag={tabby.setSelectedTag}
+          pairedOnly={tabby.pairedOnly}
+          onTogglePairedOnly={() => tabby.setPairedOnly((v) => !v)}
           onClearFilters={tabby.handleClearFilters}
           showBoardActions={viewMode === 'board'}
           boardLocked={tabby.board.locked !== false}
@@ -245,6 +311,15 @@ function AppRoot(): JSX.Element {
               setEditingColumnId(colId);
             }}
             onNotify={tabby.notify}
+          />
+        )}
+
+        {tabby.board && viewMode === 'prompts' && tabby.settings.show_prompts && (
+          <PromptsView
+            prompts={tabby.prompts}
+            onSavePrompt={tabby.handleSavePrompt}
+            onDeletePrompt={tabby.handleDeletePrompt}
+            onEditingChange={tabby.setEditing}
           />
         )}
 

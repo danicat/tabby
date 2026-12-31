@@ -149,6 +149,9 @@ func formatCardQueryText(card domain.Card) string {
 	if len(card.Tags) > 0 {
 		fmt.Fprintf(&sb, "Tags: %s\n", strings.Join(card.Tags, ", "))
 	}
+	if card.Paired {
+		sb.WriteString("Mode: Paired (skipped by automatic columns)\n")
+	}
 	fmt.Fprintf(&sb, "Created: %s | Updated: %s\n", formatTime(card.CreatedAt), formatTime(card.UpdatedAt))
 	if card.Escalated {
 		sb.WriteString("Escalated: true\n")
@@ -433,6 +436,25 @@ func formatTagsListText(tags []domain.TagDef) string {
 			dashIfEmpty(t.Background),
 			dashIfEmpty(t.Description),
 		)
+	}
+	return capPlainText(strings.TrimRight(sb.String(), "\n"), maxPlainTextBytes)
+}
+
+func formatPromptsListText(prompts []domain.Prompt) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%d prompt(s):\n", len(prompts))
+	if len(prompts) == 0 {
+		sb.WriteString("(none)")
+		return sb.String()
+	}
+	for _, p := range prompts {
+		fmt.Fprintf(&sb, "\n## %s\n", p.Name)
+		if body := strings.TrimSpace(p.Body); body != "" {
+			sb.WriteString(body)
+			sb.WriteByte('\n')
+		} else {
+			sb.WriteString("(empty)\n")
+		}
 	}
 	return capPlainText(strings.TrimRight(sb.String(), "\n"), maxPlainTextBytes)
 }

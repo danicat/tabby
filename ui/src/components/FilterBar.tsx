@@ -32,6 +32,8 @@ interface FilterBarProps {
   availableTags: string[];
   selectedTag: string;
   onSelectTag: (tag: string) => void;
+  pairedOnly?: boolean;
+  onTogglePairedOnly?: () => void;
   onClearFilters: () => void;
   showBoardActions?: boolean;
   boardLocked?: boolean;
@@ -48,13 +50,15 @@ export function FilterBar({
   availableTags,
   selectedTag,
   onSelectTag,
+  pairedOnly = false,
+  onTogglePairedOnly,
   onClearFilters,
   showBoardActions = false,
   boardLocked = true,
   onToggleBoardLock,
   onOpenNewCard,
 }: FilterBarProps): JSX.Element {
-  const hasFilters = Boolean(searchQuery.trim() || selectedWorkspace || selectedTag);
+  const hasFilters = Boolean(searchQuery.trim() || selectedWorkspace || selectedTag || pairedOnly);
 
   return (
     <div class="tabby-filter-bar" role="search" aria-label="Filter cards">
@@ -109,6 +113,18 @@ export function FilterBar({
           active={Boolean(selectedTag)}
           onChange={onSelectTag}
         />
+
+        {onTogglePairedOnly && (
+          <button
+            type="button"
+            class={`tabby-paired-filter-btn${pairedOnly ? ' is-active' : ''}`}
+            aria-pressed={pairedOnly}
+            data-kit-tooltip="Show paired cards only"
+            onClick={onTogglePairedOnly}
+          >
+            <span>Paired</span>
+          </button>
+        )}
 
         {selectedTag && (
           <button

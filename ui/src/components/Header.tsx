@@ -20,6 +20,7 @@ import {
   IconArchive,
   IconBoard,
   IconFocus,
+  IconMessage,
   IconSettings,
   IconTag,
   IconWorkflows,
@@ -29,6 +30,7 @@ import type { ViewMode } from '../types';
 interface HeaderProps {
   viewMode: ViewMode;
   attentionCount: number;
+  showPrompts: boolean;
   onChangeView: (mode: ViewMode) => void;
   onOpenSettings: () => void;
 }
@@ -36,6 +38,7 @@ interface HeaderProps {
 export function Header({
   viewMode,
   attentionCount,
+  showPrompts,
   onChangeView,
   onOpenSettings,
 }: HeaderProps): JSX.Element {
@@ -79,6 +82,19 @@ export function Header({
               </span>
             )}
           </button>
+          {showPrompts && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'prompts'}
+              class={`tabby-seg-btn${viewMode === 'prompts' ? ' is-active' : ''}`}
+              data-kit-tooltip="Reusable prompts drawer"
+              onClick={() => onChangeView('prompts')}
+            >
+              <IconMessage size={14} />
+              <span>Prompts</span>
+            </button>
+          )}
           <button
             type="button"
             role="tab"

@@ -394,6 +394,14 @@ export function BoardView({
                         <div class="tabby-card-top">
                           <div class="tabby-card-id-group">
                             <span class="tabby-card-id">{card.id}</span>
+                            {card.paired && (
+                              <span
+                                class="tabby-paired-badge"
+                                data-kit-tooltip="Paired card: skipped by automatic columns"
+                              >
+                                Paired
+                              </span>
+                            )}
                           </div>
 
                           <div class="tabby-card-indicators">
@@ -402,7 +410,8 @@ export function BoardView({
                                 class="tabby-dep-badge is-blocking"
                                 data-kit-tooltip={`Waiting for ${blockedBy.join(', ')} to finish`}
                               >
-                                Blocked by {blockedBy.length === 1 ? blockedBy[0] : `${blockedBy.length}`}
+                                <span>Blocked by {blockedBy.length === 1 ? blockedBy[0] : `${blockedBy.length}`}</span>
+                                <IconAlert size={11} class="tabby-dep-icon-blocked" />
                               </span>
                             )}
                             {mediaCount > 0 && (

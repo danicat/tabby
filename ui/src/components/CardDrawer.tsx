@@ -240,6 +240,7 @@ export function CardDrawer({
   const [editEnvironment, setEditEnvironment] = useState<CardEnvironment | null>(null);
   const [editTags, setEditTags] = useState<string[]>([]);
   const [editDependsOn, setEditDependsOn] = useState<string[]>([]);
+  const [editPaired, setEditPaired] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
@@ -278,7 +279,13 @@ export function CardDrawer({
         setPreviewRequest({ group: grp, blobId: ref.blob_id });
       } else {
         setPreviewRequest({
-          group: { key, fileName: ref.file_name || ref.blob_id, latest: ref, revisions: [ref] },
+          group: {
+            key,
+            fileName: ref.file_name || ref.blob_id,
+            latest: ref,
+            revisions: [ref],
+            allBlobIds: [ref.blob_id],
+          },
           blobId: ref.blob_id,
         });
       }
@@ -409,12 +416,12 @@ export function CardDrawer({
     setEditEnvironment(card.environment ? { ...card.environment } : null);
     setEditTags([...(card.tags ?? [])]);
     setEditDependsOn([...(card.depends_on ?? [])]);
+    setEditPaired(Boolean(card.paired));
     setConflictMsg(null);
     setEditing(true);
   };
 
-  const handleSaveEdit = async (e: Event) => {
-    e.preventDefault();
+  const saveEdit = async (stopRunAfter: boolean) => {
     if (!card) return;
     const title = editTitle.trim();
     if (!title) {
@@ -436,10 +443,24 @@ export function CardDrawer({
         environment: nextEnv,
         tags: editTags,
         depends_on: editDependsOn,
+        paired: editPaired,
         author: 'human',
+        override_lease: true,
       });
+      if (stopRunAfter) {
+        await client.mutateCard({
+          action: 'cancel_run',
+          card_id: card.id,
+          author: 'human',
+        });
+      }
       setEditing(false);
-      onNotify('success', `Saved changes to ${card.id}.`);
+      onNotify(
+        'success',
+        stopRunAfter
+          ? `Saved changes to ${card.id} and stopped the active run.`
+          : `Saved changes to ${card.id}.`,
+      );
       await Promise.all([onReloadCard(card.id), onRefreshBoard()]);
     } catch (err) {
       if (err instanceof ToolError && err.isConflict) {
@@ -455,6 +476,11 @@ export function CardDrawer({
     } finally {
       setSavingEdit(false);
     }
+  };
+
+  const handleSaveEdit = async (e: Event) => {
+    e.preventDefault();
+    await saveEdit(false);
   };
 
   const toggleInspector = () => {
@@ -574,6 +600,25 @@ export function CardDrawer({
           </div>
 
           <div class="kit-zone-header-actions tabby-drawer-actions">
+            {card && isRunning && (
+              <button
+                type="button"
+                class="kit-btn kit-btn-danger tabby-sm-btn"
+                aria-label="Stop active run"
+                data-kit-tooltip="Stop active automated run"
+                onClick={() =>
+                  void runStageAction(
+                    'cancel_run',
+                    'info',
+                    `Stopped active run on ${card.id}.`,
+                    'Could not stop the active run.',
+                  )
+                }
+              >
+                <IconStop size={12} />
+                <span>Stop run</span>
+              </button>
+            )}
             {card && !editing && (
               <button
                 type="button"
@@ -864,13 +909,13 @@ export function CardDrawer({
                         void runStageAction(
                           'cancel_run',
                           'info',
-                          `Cancelled active run on ${card.id}.`,
-                          'Could not cancel the active run.',
+                          `Stopped active run on ${card.id}.`,
+                          'Could not stop the active run.',
                         )
                       }
                     >
                       <IconStop size={12} />
-                      <span>Cancel Run</span>
+                      <span>Stop run</span>
                     </button>
                   </div>
                 </div>
@@ -968,6 +1013,20 @@ export function CardDrawer({
                     />
                   </div>
 
+                  <label class="tabby-settings-toggle-row">
+                    <input
+                      type="checkbox"
+                      class="tabby-inline-checkbox"
+                      checked={editPaired}
+                      disabled={savingEdit}
+                      onChange={(e) => setEditPaired((e.target as HTMLInputElement).checked)}
+                    />
+                    <span class="tabby-settings-toggle-copy">
+                      <span class="kit-label">Paired task</span>
+                      <span class="tabby-muted-text">Skipped by automatic columns.</span>
+                    </span>
+                  </label>
+
                   <div class="kit-field">
                     <span class="kit-label">Tags</span>
                     <TagPicker
@@ -1015,6 +1074,17 @@ export function CardDrawer({
                     >
                       Cancel
                     </button>
+                    {isRunning && (
+                      <button
+                        type="button"
+                        class="kit-btn kit-btn-danger"
+                        disabled={savingEdit}
+                        onClick={() => void saveEdit(true)}
+                      >
+                        <IconStop size={12} />
+                        <span>{savingEdit ? 'Saving...' : 'Save & Stop Run'}</span>
+                      </button>
+                    )}
                     <button
                       type="submit"
                       class="kit-btn kit-btn-primary"
@@ -1029,9 +1099,18 @@ export function CardDrawer({
                   <h2 class="tabby-drawer-title">{card.title}</h2>
 
                   {(wsBase ||
+                    card.paired ||
                     (card.tags && card.tags.length > 0) ||
                     (card.depends_on && card.depends_on.length > 0)) && (
                     <div class="tabby-drawer-meta">
+                      {card.paired && (
+                        <span
+                          class="tabby-paired-badge"
+                          data-kit-tooltip="Paired card: automatic columns skip this card"
+                        >
+                          Paired
+                        </span>
+                      )}
                       <WorkspaceBadge
                         workspace={card.environment?.path}
                         mode={card.environment?.mode}
@@ -1061,6 +1140,11 @@ export function CardDrawer({
                             onClick={() => onSelectCard(depId)}
                           >
                             <span>{isBlocking ? `Blocked by ${depId}` : `Depends on ${depId}`}</span>
+                            {isBlocking ? (
+                              <IconAlert size={12} class="tabby-dep-icon-blocked" />
+                            ) : (
+                              <IconCheck size={12} class="tabby-dep-icon-done" />
+                            )}
                           </button>
                         );
                       })}
@@ -1089,6 +1173,31 @@ export function CardDrawer({
                 onPreviewChange={setPreviewRequest}
                 lightboxUrl={lightboxUrl}
                 onLightboxChange={setLightboxUrl}
+                onDeleteAttachment={(group) => {
+                  const targetId = card.id;
+                  const blobIds = group.allBlobIds;
+                  onRequestConfirm({
+                    title: 'Delete attachment',
+                    message:
+                      group.revisions.length > 1
+                        ? `Remove "${group.fileName}" and its ${group.revisions.length} versions from ${targetId}?`
+                        : `Remove "${group.fileName}" from ${targetId}?`,
+                    confirmLabel: 'Delete',
+                    tone: 'danger',
+                    onConfirm: async () => {
+                      await client.mutateCard({
+                        action: 'remove_media',
+                        card_id: targetId,
+                        media_blob_ids: blobIds,
+                        author: 'human',
+                        override_lease: true,
+                      });
+                      setPreviewRequest((cur) => (cur?.group.key === group.key ? null : cur));
+                      onNotify('success', `Deleted ${group.fileName}.`);
+                      await Promise.all([onReloadCard(targetId), onRefreshBoard()]);
+                    },
+                  });
+                }}
                 onMarkdownClick={handleMarkdownClick}
                 onNotify={onNotify}
               />

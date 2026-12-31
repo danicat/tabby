@@ -70,6 +70,7 @@ func (s *Server) handleAppSync(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 		out.Workspaces = &snap.workspaces
 		out.Workflows = &snap.workflows
 		out.Tags = &snap.tags
+		out.Prompts = &snap.prompts
 		out.Attention = &snap.attention
 		out.LiveRuns = &snap.liveRuns
 		archCount := snap.archivedCount

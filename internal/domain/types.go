@@ -90,7 +90,8 @@ func (e *InvalidEnvModeError) Error() string {
 
 // Settings holds host-local UI preferences stored in ${PLUGIN_DATA}/settings.json.
 type Settings struct {
-	Theme string `json:"theme" yaml:"theme"`
+	Theme       string `json:"theme" yaml:"theme"`
+	ShowPrompts bool   `json:"show_prompts,omitempty" yaml:"show_prompts,omitempty"`
 }
 
 // DiscoveredWorkspace represents a git repository discovered under configured workspace roots.
@@ -137,6 +138,14 @@ type TagDef struct {
 	Background  string    `json:"background,omitempty" yaml:"background,omitempty"`
 	Description string    `json:"description,omitempty" yaml:"description,omitempty"`
 	UpdatedAt   time.Time `json:"updated_at" yaml:"updated_at,omitempty"`
+}
+
+// Prompt stores a reusable prompt snippet managed in the Prompts drawer
+// and sent or attached to any open Antigravity chat from the Tabby Side Pane.
+type Prompt struct {
+	Name      string    `json:"name" yaml:"name"`
+	Body      string    `json:"body" yaml:"body"`
+	UpdatedAt time.Time `json:"updated_at" yaml:"updated_at,omitempty"`
 }
 
 // Column declares a board column and its declarative capabilities.
@@ -432,6 +441,7 @@ type Card struct {
 	Environment    *Environment   `json:"environment,omitempty" yaml:"environment,omitempty"`
 	Tags           []string       `json:"tags,omitempty" yaml:"tags,omitempty"`
 	DependsOn      []string       `json:"depends_on,omitempty" yaml:"depends_on,omitempty"`
+	Paired         bool           `json:"paired,omitempty" yaml:"paired,omitempty"`
 	CreatedAt      time.Time      `json:"created_at" yaml:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at" yaml:"updated_at"`
 	Archived       bool           `json:"archived,omitempty" yaml:"archived,omitempty"`
@@ -476,6 +486,7 @@ type CardSummary struct {
 	Tags           []string       `json:"tags,omitempty"`
 	DependsOn      []string       `json:"depends_on,omitempty"`
 	BlockedBy      []string       `json:"blocked_by,omitempty"`
+	Paired         bool           `json:"paired,omitempty"`
 	Position       int            `json:"position,omitempty"`
 	Revision       uint64         `json:"revision"`
 	ActiveRun      *RunLease      `json:"active_run,omitempty"`
@@ -526,6 +537,7 @@ func (c Card) Summary() CardSummary {
 		Tags:           c.Tags,
 		DependsOn:      c.DependsOn,
 		BlockedBy:      c.BlockedBy,
+		Paired:         c.Paired,
 		Position:       c.Position,
 		Revision:       c.Revision,
 		ActiveRun:      c.ActiveRun,
@@ -544,30 +556,32 @@ func (c Card) Summary() CardSummary {
 }
 
 type CreateCard struct {
-	Title       string       `json:"title"`
-	Description string       `json:"description,omitempty"`
-	Column      string       `json:"column,omitempty"`
-	Position    int          `json:"position,omitempty"`
-	Environment *Environment `json:"environment,omitempty"`
-	Tags        []string     `json:"tags,omitempty"`
+	Title          string       `json:"title"`
+	Description    string       `json:"description,omitempty"`
+	Column         string       `json:"column,omitempty"`
+	Position       int          `json:"position,omitempty"`
+	Environment    *Environment `json:"environment,omitempty"`
+	Tags           []string     `json:"tags,omitempty"`
 	DependsOn   []string     `json:"depends_on,omitempty"`
+	Paired      bool         `json:"paired,omitempty"`
 	Media       []MediaRef   `json:"media,omitempty"`
-	Author      Author       `json:"author,omitempty"`
-	Approved    bool         `json:"approved,omitempty"`
+	Author         Author       `json:"author,omitempty"`
+	Approved       bool         `json:"approved,omitempty"`
 }
 
 type UpdateCard struct {
-	ID            string       `json:"id"`
-	BaseRevision  *uint64      `json:"base_revision,omitempty"`
-	Title         *string      `json:"title,omitempty"`
-	Description   *string      `json:"description,omitempty"`
-	Environment   *Environment `json:"environment,omitempty"`
-	Tags          *[]string    `json:"tags,omitempty"`
+	ID             string       `json:"id"`
+	BaseRevision   *uint64      `json:"base_revision,omitempty"`
+	Title          *string      `json:"title,omitempty"`
+	Description    *string      `json:"description,omitempty"`
+	Environment    *Environment `json:"environment,omitempty"`
+	Tags           *[]string    `json:"tags,omitempty"`
 	DependsOn     *[]string    `json:"depends_on,omitempty"`
+	Paired        *bool        `json:"paired,omitempty"`
 	Media         *[]MediaRef  `json:"media,omitempty"`
-	FactStrip     *FactStrip   `json:"fact_strip,omitempty"`
-	Author        Author       `json:"author,omitempty"`
-	OverrideLease bool         `json:"override_lease,omitempty"`
+	FactStrip      *FactStrip   `json:"fact_strip,omitempty"`
+	Author         Author       `json:"author,omitempty"`
+	OverrideLease  bool         `json:"override_lease,omitempty"`
 }
 
 type MoveCards struct {
@@ -580,6 +594,7 @@ type MoveCards struct {
 	OverrideLease bool       `json:"override_lease,omitempty"`
 	FactStrip     *FactStrip `json:"fact_strip,omitempty"`
 	Media         []MediaRef `json:"media,omitempty"`
+	RunURI        string     `json:"run_uri,omitempty"`
 	ResetBounces  bool       `json:"reset_bounces,omitempty"`
 }
 

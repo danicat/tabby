@@ -215,7 +215,7 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		}
 	}
 
-	// Verify open_tabby global entrypoint & resourceUri.
+	// Verify open_tabby global + aux_pane entrypoints & resourceUri.
 	openMeta := byName["open_tabby"].Meta
 	uiMeta, _ := openMeta["ui"].(map[string]any)
 	if uiMeta["resourceUri"] != tabbymcp.AppResourceURI {
@@ -223,12 +223,13 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 	}
 	agyMeta, _ := openMeta[mcpui.AntigravityUIKey].(map[string]any)
 	eps, _ := agyMeta["entrypoints"].([]any)
-	if len(eps) != 1 {
-		t.Fatalf("expected 1 global entrypoint on open_tabby, got %+v", agyMeta)
+	if len(eps) != 2 {
+		t.Fatalf("expected 2 entrypoints (global + aux_pane) on open_tabby, got %+v", agyMeta)
 	}
 	ep0, _ := eps[0].(map[string]any)
-	if ep0["type"] != "global" || ep0["title"] != "Tabby" {
-		t.Fatalf("unexpected entrypoint: %+v", ep0)
+	ep1, _ := eps[1].(map[string]any)
+	if ep0["type"] != "global" || ep0["title"] != "Tabby" || ep1["type"] != "aux_pane" || ep1["title"] != "Tabby" {
+		t.Fatalf("unexpected entrypoints: %+v %+v", ep0, ep1)
 	}
 
 	// Verify tabby_plan is an inline MCP App tool (PlanResourceURI set, zero entrypoints).

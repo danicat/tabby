@@ -556,7 +556,9 @@ func (s *Store) CreateCard(ctx context.Context, in domain.CreateCard) (domain.Ca
 		b.NextCardNum++
 		c := domain.Card{
 			ID: nextID, Title: title, Description: strings.TrimSpace(in.Description),
-			Column: col.ID, Environment: env, Tags: domain.DedupeStrings(in.Tags), DependsOn: deps, Media: in.Media,
+			Column: col.ID, Environment: env, Tags: domain.DedupeStrings(in.Tags), DependsOn: deps,
+			Paired:   in.Paired,
+			Media:    in.Media,
 			Revision: b.Revision, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := s.writeCardAndEvent(&c, domain.Event{Author: author, Kind: "created", Timestamp: now, ToCol: c.Column}); err != nil {
@@ -628,6 +630,9 @@ func (s *Store) UpdateCard(ctx context.Context, in domain.UpdateCard) (domain.Ca
 				}
 			}
 			c.DependsOn = deps
+		}
+		if in.Paired != nil {
+			c.Paired = *in.Paired
 		}
 		if in.Media != nil {
 			c.Media = *in.Media
@@ -720,7 +725,7 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 			}
 			if err := s.writeCardAndEvent(c, domain.Event{
 				Author: author, Kind: kind, Timestamp: now, FromCol: fromCol, ToCol: target.ID,
-				Body: reason, Media: in.Media, FactStrip: in.FactStrip,
+				Body: reason, Media: in.Media, RunURI: strings.TrimSpace(in.RunURI), FactStrip: in.FactStrip,
 			}); err != nil {
 				return false, err
 			}
@@ -781,6 +786,96 @@ func (s *Store) ReorderColumn(ctx context.Context, colID string, cardIDs []strin
 		b.ColumnOrder[colID] = append(ordered, rest...)
 		return true, nil
 	})
+}
+
+func rewriteEventsFile(evPath string, events []domain.Event) error {
+	var buf bytes.Buffer
+	for _, ev := range events {
+		line, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	return pathguard.WriteFileAtomic(evPath, buf.Bytes(), 0o644)
+}
+
+func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []string, author domain.Author, overrideLease bool) (domain.Card, error) {
+	if _, err := normalizeAuthor(author); err != nil {
+		return domain.Card{}, err
+	}
+	targets := domain.DedupeStrings(blobIDs)
+	if len(targets) == 0 {
+		return domain.Card{}, fmt.Errorf("%w: at least one media blob_id is required", store.ErrInvalidInput)
+	}
+	targetSet := make(map[string]struct{}, len(targets))
+	for _, id := range targets {
+		targetSet[id] = struct{}{}
+	}
+
+	var updated domain.Card
+	err := s.withMutate(ctx, func(b *domain.Board, now time.Time) (bool, error) {
+		c, err := s.readCardLocked(cardID, true)
+		if err != nil {
+			return false, err
+		}
+		if err := checkLeaseGuard(c, overrideLease, now); err != nil {
+			return false, err
+		}
+
+		removed := 0
+		nextCardMedia := make([]domain.MediaRef, 0, len(c.Media))
+		for _, m := range c.Media {
+			if _, drop := targetSet[m.BlobID]; drop {
+				removed++
+				continue
+			}
+			nextCardMedia = append(nextCardMedia, m)
+		}
+
+		eventsChanged := false
+		for i := range c.Events {
+			if len(c.Events[i].Media) == 0 {
+				continue
+			}
+			filtered := make([]domain.MediaRef, 0, len(c.Events[i].Media))
+			for _, m := range c.Events[i].Media {
+				if _, drop := targetSet[m.BlobID]; drop {
+					removed++
+					eventsChanged = true
+					continue
+				}
+				filtered = append(filtered, m)
+			}
+			if len(filtered) != len(c.Events[i].Media) {
+				c.Events[i].Media = filtered
+			}
+		}
+
+		if removed == 0 {
+			return false, fmt.Errorf("%w: none of the specified attachments exist on card %s", store.ErrNotFound, cardID)
+		}
+
+		c.Media = nextCardMedia
+		c.Revision = b.Revision
+		c.UpdatedAt = now
+		evPath, err := s.writeCardFileLocked(c)
+		if err != nil {
+			return false, err
+		}
+		if eventsChanged {
+			if err := rewriteEventsFile(evPath, c.Events); err != nil {
+				return false, err
+			}
+		}
+		domain.HydrateCard(&c)
+		c.Position = cardPosition(*b, c.Column, c.ID)
+		s.hydrateSingleBlockedByLocked(*b, &c)
+		updated = c
+		return true, nil
+	})
+	return updated, err
 }
 
 func (s *Store) ArchiveCard(ctx context.Context, cardID string, outcome domain.ArchiveOutcome, reason string, author domain.Author) (domain.Card, error) {

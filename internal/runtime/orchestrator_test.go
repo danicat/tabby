@@ -1453,3 +1453,73 @@ func TestColumnTimeoutsAndDependencyBlocking(t *testing.T) {
 		t.Fatalf("expected column timeouts 180s/900s, got %v/%v", gotIdle, gotHard)
 	}
 }
+
+func TestOrchestratorSkipsPairedCards(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	st := newTestStore(t)
+	ws := t.TempDir()
+	b, _ := st.GetBoard(ctx)
+	b.WorkspaceRoots = []string{ws}
+	b.Columns = []domain.Column{
+		{ID: "build", Label: "Build", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay},
+		{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, MarksDone: true},
+	}
+	if _, err := st.SaveBoard(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+
+	pairedCard, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "Creative UX spike",
+		Column:      "build",
+		Paired:      true,
+		Environment: &domain.Environment{Path: ws, Mode: domain.EnvModeFolder},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	autoCard, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "Automated bug fix",
+		Column:      "build",
+		Environment: &domain.Environment{Path: ws, Mode: domain.EnvModeFolder},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var ran []string
+	fb := newFakeBackend(func(_ context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+		mu.Lock()
+		ran = append(ran, spec.CardID)
+		mu.Unlock()
+		return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "done"}}
+	})
+
+	orch, _ := runtime.New(runtime.Config{Repo: st, Backend: fb, TickInterval: 20 * time.Millisecond})
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor(t, 4*time.Second, func() bool {
+		c, _ := st.GetCard(ctx, autoCard.ID)
+		return c.Column == "done"
+	}, "autoCard advances to done")
+
+	// Give the orchestrator several ticks to ensure pairedCard is never claimed.
+	time.Sleep(100 * time.Millisecond)
+
+	gotPaired, _ := st.GetCard(ctx, pairedCard.ID)
+	if gotPaired.Column != "build" {
+		t.Fatalf("expected paired card to stay in build, moved to %q", gotPaired.Column)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(ran) != 1 || ran[0] != autoCard.ID {
+		t.Fatalf("expected only autoCard [%s] to run, got %v", autoCard.ID, ran)
+	}
+}

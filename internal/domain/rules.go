@@ -85,6 +85,35 @@ func ValidateTagDef(t TagDef) error {
 	return nil
 }
 
+// NormalizePromptName trims whitespace and validates that a prompt name is non-empty,
+// single-line, and free of control characters.
+func NormalizePromptName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", errors.New("prompt name is required")
+	}
+	if utf8.RuneCountInString(name) > maxTagNameRunes {
+		return "", fmt.Errorf("prompt name exceeds %d characters", maxTagNameRunes)
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("prompt name %q cannot contain line breaks or control characters", raw)
+		}
+	}
+	return name, nil
+}
+
+// ValidatePrompt validates a reusable prompt's name and non-empty body.
+func ValidatePrompt(p Prompt) error {
+	if _, err := NormalizePromptName(p.Name); err != nil {
+		return err
+	}
+	if strings.TrimSpace(p.Body) == "" {
+		return errors.New("prompt body is required")
+	}
+	return nil
+}
+
 func DedupeStrings(in []string) []string {
 	seen := make(map[string]bool, len(in))
 	out := make([]string, 0, len(in))

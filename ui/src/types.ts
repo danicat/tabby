@@ -19,12 +19,13 @@ export type ColumnState = 'play' | 'paused' | 'stopped';
 export type Author = 'human' | 'agent';
 export type MediaKind = 'image' | 'video' | 'audio' | 'file';
 export type ThemePreference = 'system' | 'light' | 'dark';
-export type ViewMode = 'board' | 'focus' | 'workflows' | 'tags' | 'archive';
+export type ViewMode = 'board' | 'focus' | 'prompts' | 'workflows' | 'tags' | 'archive';
 export type AttentionKind = 'approval' | 'escalated' | 'paused_column';
 export type ArchiveOutcome = 'completed' | 'aborted';
 
 export interface Settings {
   theme: ThemePreference | '';
+  show_prompts?: boolean;
 }
 
 export interface DiscoveredWorkspace {
@@ -65,6 +66,12 @@ export interface TagDef {
   color?: string;
   background?: string;
   description?: string;
+  updated_at?: string;
+}
+
+export interface PromptDef {
+  name: string;
+  body: string;
   updated_at?: string;
 }
 
@@ -146,6 +153,7 @@ export interface CardSummary {
   tags?: string[];
   depends_on?: string[];
   blocked_by?: string[];
+  paired?: boolean;
   position?: number;
   revision: number;
   active_run?: RunLease | null;
@@ -171,6 +179,7 @@ export interface Card {
   tags?: string[];
   depends_on?: string[];
   blocked_by?: string[];
+  paired?: boolean;
   created_at: string;
   updated_at: string;
   archived?: boolean;
@@ -214,6 +223,7 @@ export interface OpenTabbyPayload {
   workspaces: DiscoveredWorkspace[];
   workflows?: Workflow[];
   tags?: TagDef[];
+  prompts?: PromptDef[];
   attention: AttentionItem[];
   live_runs: LiveRun[];
   archived_count?: number;
@@ -266,6 +276,7 @@ export interface AppSyncPayload {
   workspaces?: DiscoveredWorkspace[];
   workflows?: Workflow[];
   tags?: TagDef[];
+  prompts?: PromptDef[];
   attention?: AttentionItem[];
   live_runs?: LiveRun[];
   archived_count?: number;
@@ -346,6 +357,8 @@ export interface ConfigPayload {
   workflows?: Workflow[];
   tag?: TagDef;
   tags?: TagDef[];
+  prompt?: PromptDef;
+  prompts?: PromptDef[];
   health?: {
     backend: string;
     healthy: boolean;

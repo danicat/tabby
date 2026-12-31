@@ -302,6 +302,28 @@ export function IconDownload({ size = 14, class: cls }: IconProps): JSX.Element 
   );
 }
 
+export function IconExpand({ size = 14, class: cls }: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <polyline points="15 3 21 3 21 9" />
+      <polyline points="9 21 3 21 3 15" />
+      <line x1="21" y1="3" x2="14" y2="10" />
+      <line x1="3" y1="21" x2="10" y2="14" />
+    </svg>
+  );
+}
+
+export function IconShrink({ size = 14, class: cls }: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <polyline points="4 14 10 14 10 20" />
+      <polyline points="20 10 14 10 14 4" />
+      <line x1="14" y1="10" x2="21" y2="3" />
+      <line x1="3" y1="21" x2="10" y2="14" />
+    </svg>
+  );
+}
+
 export function IconLock({ size = 13, class: cls }: IconProps): JSX.Element {
   return (
     <svg {...baseProps(size, cls)}>
@@ -418,6 +440,34 @@ export function IconCopy({ size = 14, class: cls }: IconProps): JSX.Element {
     <svg {...baseProps(size, cls)}>
       <rect x="9" y="9" width="13" height="13" rx="2" />
       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+export function IconUsers({ size = 14, class: cls }: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
+export function IconMessage({ size = 14, class: cls }: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
+export function IconSend({ size = 14, class: cls }: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <line x1="22" y1="2" x2="11" y2="13" />
+      <polygon points="22 2 15 22 11 13 2 9 22 2" />
     </svg>
   );
 }

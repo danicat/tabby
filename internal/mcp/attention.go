@@ -25,6 +25,7 @@ type boardSnapshot struct {
 	workspaces    []domain.DiscoveredWorkspace
 	workflows     []domain.Workflow
 	tags          []domain.TagDef
+	prompts       []domain.Prompt
 	attention     []AttentionItem
 	liveRuns      []domain.LiveRun
 	mediaCounts   map[string]int
@@ -74,6 +75,13 @@ func (s *Server) loadBoardDetails(ctx context.Context, b domain.Board) (boardSna
 	if tags == nil {
 		tags = []domain.TagDef{}
 	}
+	prompts, err := s.repo.ListPrompts(ctx)
+	if err != nil {
+		return boardSnapshot{}, err
+	}
+	if prompts == nil {
+		prompts = []domain.Prompt{}
+	}
 	archivedCards, err := s.repo.ListArchivedFullCards(ctx)
 	if err != nil {
 		return boardSnapshot{}, err
@@ -86,6 +94,7 @@ func (s *Server) loadBoardDetails(ctx context.Context, b domain.Board) (boardSna
 		workspaces:    workspaces,
 		workflows:     workflows,
 		tags:          tags,
+		prompts:       prompts,
 		attention:     computeAttention(b, fullCards),
 		liveRuns:      s.liveRuns(),
 		mediaCounts:   mediaCounts,
@@ -196,8 +205,8 @@ func computeAttention(board domain.Board, cards []domain.Card) []AttentionItem {
 		}
 
 		if col != nil && col.Mode == domain.ColumnModeManual && colIdx > 0 && !col.MarksDone {
-			if hasRecentAutomationMoveInto(c, c.Column) {
-				summary := latestAutomationSummary(c, c.Column)
+			if hasRecentAutomationMoveInto(board, c, c.Column) {
+				summary := latestAutomationSummary(board, c, c.Column)
 				diffShort := ""
 				if c.FactStrip != nil {
 					diffShort = summarizeDiffStat(c.FactStrip.DiffStat)
@@ -222,9 +231,9 @@ func computeAttention(board domain.Board, cards []domain.Card) []AttentionItem {
 	return items
 }
 
-func latestAutomationSummary(c domain.Card, colID string) string {
+func latestAutomationSummary(board domain.Board, c domain.Card, colID string) string {
 	for _, ev := range slices.Backward(c.Events) {
-		if ev.Kind == "moved" && ev.ToCol == colID && ev.Author == domain.AuthorAgent {
+		if ev.Kind == "moved" && ev.ToCol == colID && isAutomationMoveEvent(board, ev) {
 			return strings.TrimSpace(ev.Body)
 		}
 		if ev.Kind == "bounced" && ev.ToCol == colID {
@@ -253,13 +262,23 @@ func summarizeDiffStat(raw string) string {
 	return trimmed
 }
 
-func hasRecentAutomationMoveInto(c domain.Card, colID string) bool {
-	for _, ev := range slices.Backward(c.Events) {
+func isAutomationMoveEvent(board domain.Board, ev domain.Event) bool {
+	if ev.Author != domain.AuthorAgent {
+		return false
+	}
+	fromCol := board.FindColumn(ev.FromCol)
+	if fromCol == nil || fromCol.Mode != domain.ColumnModeAutomatic {
+		return false
+	}
+	return strings.TrimSpace(ev.RunURI) != "" || ev.FactStrip != nil
+}
 
+func hasRecentAutomationMoveInto(board domain.Board, c domain.Card, colID string) bool {
+	for _, ev := range slices.Backward(c.Events) {
 		switch ev.Kind {
 		case "moved":
 			if ev.ToCol == colID {
-				return ev.Author == domain.AuthorAgent
+				return isAutomationMoveEvent(board, ev)
 			}
 		case "bounced", "created":
 			if ev.ToCol == colID {
@@ -303,7 +322,7 @@ func toolErr[Out any](err error) (*sdkmcp.CallToolResult, Out, error) {
 	case errors.Is(err, store.ErrApprovalRequired):
 		return mcpui.ErrorResult("Approval required: %v. Ask the human to confirm and re-run with approved: true.", err), zero, nil
 	case errors.Is(err, store.ErrLeaseActive):
-		return mcpui.ErrorResult("Card is locked by an active automated run: %v. Wait for it to finish, cancel_run, or pass override_lease: true.", err), zero, nil
+		return mcpui.ErrorResult("Card has an active automated run (%v). Stop the run or override the active lease to change it.", err), zero, nil
 	case errors.Is(err, store.ErrNotFound):
 		return mcpui.ErrorResult("Not found: %v.", err), zero, nil
 	case errors.Is(err, store.ErrAlreadyExists):

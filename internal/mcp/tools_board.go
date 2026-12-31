@@ -29,6 +29,7 @@ func (s *Server) handleOpenTabby(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		Workspaces:       snap.workspaces,
 		Workflows:        snap.workflows,
 		Tags:             snap.tags,
+		Prompts:          snap.prompts,
 		Attention:        snap.attention,
 		LiveRuns:         snap.liveRuns,
 		ArchivedCount:    snap.archivedCount,
@@ -119,6 +120,7 @@ func (s *Server) handleQuery(ctx context.Context, _ *sdkmcp.CallToolRequest, in 
 			Workspaces:    &snap.workspaces,
 			Workflows:     &snap.workflows,
 			Tags:          &snap.tags,
+			Prompts:       &snap.prompts,
 			Attention:     &snap.attention,
 			LiveRuns:      &snap.liveRuns,
 			ArchivedCount: &archCount,
@@ -241,6 +243,13 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		if tags == nil {
 			tags = []domain.TagDef{}
 		}
+		prompts, err := s.repo.ListPrompts(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if prompts == nil {
+			prompts = []domain.Prompt{}
+		}
 		rev := s.settingsRev.Load()
 		return mcpui.StructuredResult(
 			formatConfigGetText(settings, rev, b, workspaces, workflows, tags),
@@ -252,11 +261,12 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 				Workspaces:       &workspaces,
 				Workflows:        &workflows,
 				Tags:             &tags,
+				Prompts:          &prompts,
 			},
 		)
 
 	case "update":
-		wantSettings := strings.TrimSpace(in.Theme) != ""
+		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil
 		wantBoard := in.DefaultModel != nil || in.WorkspaceRoots != nil || in.Locked != nil || len(in.Columns) > 0
 
 		settings, err := s.repo.GetSettings(ctx)
@@ -264,7 +274,12 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			return toolErr[ConfigOutput](err)
 		}
 		if wantSettings {
-			settings.Theme = strings.TrimSpace(in.Theme)
+			if strings.TrimSpace(in.Theme) != "" {
+				settings.Theme = strings.TrimSpace(in.Theme)
+			}
+			if in.ShowPrompts != nil {
+				settings.ShowPrompts = *in.ShowPrompts
+			}
 			if err := domain.ValidateSettings(settings); err != nil {
 				return mcpui.ErrorResult("Invalid settings: %v.", err), ConfigOutput{}, nil
 			}
@@ -342,6 +357,13 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		if tags == nil {
 			tags = []domain.TagDef{}
 		}
+		prompts, err := s.repo.ListPrompts(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if prompts == nil {
+			prompts = []domain.Prompt{}
+		}
 		return mcpui.StructuredResult(
 			fmt.Sprintf("Updated Tabby config (board revision %d, settings revision %d).", b.Revision, settingsRev),
 			ConfigOutput{
@@ -352,6 +374,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 				Workspaces:       &workspaces,
 				Workflows:        &workflows,
 				Tags:             &tags,
+				Prompts:          &prompts,
 			},
 		)
 
@@ -574,6 +597,74 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			},
 		)
 
+	case "list_prompts":
+		prompts, err := s.repo.ListPrompts(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if prompts == nil {
+			prompts = []domain.Prompt{}
+		}
+		return mcpui.StructuredResult(
+			formatPromptsListText(prompts),
+			ConfigOutput{OK: true, Prompts: &prompts},
+		)
+
+	case "save_prompt":
+		saved, err := s.repo.SavePrompt(ctx, domain.Prompt{
+			Name: in.PromptName,
+			Body: in.PromptBody,
+		}, in.PromptPreviousName)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		s.notifyBoardChanged(ctx)
+		b, err := s.repo.GetBoard(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		prompts, err := s.repo.ListPrompts(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if prompts == nil {
+			prompts = []domain.Prompt{}
+		}
+		return mcpui.StructuredResult(
+			fmt.Sprintf("Saved prompt %q (board revision %d).", saved.Name, b.Revision),
+			ConfigOutput{
+				OK:      true,
+				Board:   &b,
+				Prompt:  &saved,
+				Prompts: &prompts,
+			},
+		)
+
+	case "delete_prompt":
+		if err := s.repo.DeletePrompt(ctx, in.PromptName); err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		s.notifyBoardChanged(ctx)
+		b, err := s.repo.GetBoard(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		prompts, err := s.repo.ListPrompts(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if prompts == nil {
+			prompts = []domain.Prompt{}
+		}
+		return mcpui.StructuredResult(
+			fmt.Sprintf("Deleted prompt %q (board revision %d).", strings.TrimSpace(in.PromptName), b.Revision),
+			ConfigOutput{
+				OK:      true,
+				Board:   &b,
+				Prompts: &prompts,
+			},
+		)
+
 	case "health":
 		workspaces, err := s.repo.DiscoverWorkspaces(ctx)
 		if err != nil {
@@ -595,7 +686,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		return mcpui.StructuredResult(health.Message, ConfigOutput{OK: true, Health: &health})
 
 	default:
-		return mcpui.ErrorResult("Invalid action %q: use get, update, health, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, or delete_tag.", in.Action), ConfigOutput{}, nil
+		return mcpui.ErrorResult("Invalid action %q: use get, update, health, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt.", in.Action), ConfigOutput{}, nil
 	}
 }
 

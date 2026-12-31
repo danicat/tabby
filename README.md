@@ -56,9 +56,11 @@ Tabby stores your personal board, cards, workflows, tags, and attachments inside
 - **Automatic rework loops:** In the starter pipeline, **Execute** implements changes and **QA** reviews them independently. When QA finds defects, the card bounces back to **Execute** until checks pass or the retry limit escalates it to you.
 - **Flow controls and approval gates:** Every automatic column supports **Play**, **Pause** (finish active runs, pull no new cards), and **Stop** (cancel active runs). Moving cards into protected columns or deleting cards from an AI agent requires your explicit approval, while human drags in the UI apply immediately.
 - **Streaming attachments and in-app previews:** Attach screenshots, videos, audio clips, PDFs, HTML mockups, CSV tables, JSON, logs, or Markdown files to any card with content deduplication, preview them right inside Tabby, and save files to any local folder you pick.
-- **Five synchronized views:**
-  - **Board:** Drag-and-drop cards, unlockable drag-and-drop column reordering, search and tag filters, column flow controls, and one-click archiving for completed columns.
+- **Paired mode, 4-zone Side Pane, and optional Prompts drawer:** Flag creative or strategic cards as **Paired** so automatic columns skip them, open Tabby in the **Side Pane** beside any conversation to browse swimlanes, multi-select cards, and **Attach** or **Send** them to Host AI from the bottom Agent Dock, and optionally enable the **Prompts** drawer in Settings to store reusable prompts.
+- **Five core views (plus optional Prompts):**
+  - **Board:** Drag-and-drop cards, unlockable drag-and-drop column reordering, search, workspace, tag, and Paired filters, column flow controls, and one-click archiving for completed columns.
   - **Focus:** Live operations cockpit showing items needing your decision, active agent runs, prompt/conversation/log inspection, and in-flight cards.
+  - **Prompts (opt-in in Settings):** Blank drawer for storing, managing, and sending reusable prompts to your active chat.
   - **Workflows:** Reusable plain-English instructions attached to columns and edited in one place.
   - **Tags:** Free-form card labels with optional custom colors and descriptions that also inject task guidance into automated runner prompts.
   - **Archive:** Searchable history of archived cards that can be inspected or restored to the board at any time.

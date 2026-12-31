@@ -534,7 +534,19 @@ export function ActivityFeed({
               <li key={ev.id} class="tabby-event">
                 <div class="tabby-event-head">
                   <span class="tabby-event-actor">
-                    {ev.author === 'agent' ? 'Agent' : 'Human'}
+                    {ev.author === 'human'
+                      ? 'You'
+                      : ev.run_uri ||
+                          ev.fact_strip ||
+                          ev.kind === 'claimed' ||
+                          ev.kind === 'completed' ||
+                          ev.kind === 'rejected' ||
+                          ev.kind === 'escalated' ||
+                          ev.kind === 'bounced' ||
+                          ev.kind === 'column_paused' ||
+                          ev.kind === 'column_resumed'
+                        ? 'Auto runner'
+                        : 'Paired agent'}
                   </span>
                   <span class="tabby-event-kind">{ev.kind.replaceAll('_', ' ')}</span>
                   {ev.from_col && ev.to_col && (

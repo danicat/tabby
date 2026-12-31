@@ -38,6 +38,7 @@ interface CreateCardModalProps {
     environment: CardEnvironment | null;
     tags: string[];
     depends_on: string[];
+    paired?: boolean;
   }) => Promise<void>;
   onNotify: (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => void;
 }
@@ -60,6 +61,7 @@ export function CreateCardModal({
   const [environment, setEnvironment] = useState<CardEnvironment | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [dependsOn, setDependsOn] = useState<string[]>([]);
+  const [paired, setPaired] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -72,6 +74,7 @@ export function CreateCardModal({
       setEnvironment(null);
       setSelectedTags([]);
       setDependsOn([]);
+      setPaired(false);
       setBusy(false);
       if (!dlg.open) dlg.showModal();
     } else if (dlg.open) {
@@ -98,6 +101,7 @@ export function CreateCardModal({
         environment: trimmedEnv,
         tags: selectedTags,
         depends_on: dependsOn,
+        paired,
       });
       onClose();
     } catch (err) {
@@ -176,6 +180,20 @@ export function CreateCardModal({
               />
             </div>
           </div>
+
+          <label class="tabby-settings-toggle-row">
+            <input
+              type="checkbox"
+              class="tabby-inline-checkbox"
+              checked={paired}
+              disabled={busy}
+              onChange={(e) => setPaired((e.target as HTMLInputElement).checked)}
+            />
+            <span class="tabby-settings-toggle-copy">
+              <span class="kit-label">Paired task</span>
+              <span class="tabby-muted-text">Automatic runners skip paired cards.</span>
+            </span>
+          </label>
 
           <div class="kit-field">
             <span class="kit-label">Tags</span>

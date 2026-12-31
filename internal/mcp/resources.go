@@ -38,6 +38,7 @@ func (s *Server) readBoardResource(ctx context.Context, req *sdkmcp.ReadResource
 		"workspaces": snap.workspaces,
 		"workflows":  snap.workflows,
 		"tags":       snap.tags,
+		"prompts":    snap.prompts,
 		"attention":  snap.attention,
 		"live_runs":  snap.liveRuns,
 		"revision":   snap.board.Revision,

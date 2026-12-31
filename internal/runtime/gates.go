@@ -134,6 +134,7 @@ func buildWorkerStartupPrompt(card domain.Card, worktreeBranch string) string {
 	b.WriteString("During the run:\n")
 	b.WriteString("- Use `task_attachment` (`action: \"read\"`) to inspect files already attached to this task, and `task_attachment` (`action: \"attach\"`) to attach any deliverable files you create or update.\n")
 	b.WriteString("- Use `task_comment` if you want to post a concise plain-English progress note.\n")
+	b.WriteString("- Use `task_create_backlog` to file follow-up tasks in Backlog when your task or stage instructions ask you to create follow-up work (you can chain `depends_on` across newly created tasks).\n")
 	b.WriteString("- When finished, call `task_finish` with your structured verdict (`outcome`, concise plain-English `summary`, and `checks_run`).\n")
 	return b.String()
 }

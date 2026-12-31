@@ -176,6 +176,7 @@ func (s *Server) registerTools() error {
 		Visibility:  []string{"model", "app"},
 		Entrypoints: []mcpui.Entrypoint{
 			{Type: "global", Title: "Tabby"},
+			{Type: "aux_pane", Title: "Tabby", HideFloatingComposer: true},
 		},
 	})
 	if err != nil {
@@ -224,7 +225,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_card",
-		Description: "Manage Tabby cards. Actions: create, update, move, reorder, archive, unarchive, archive_column (marks_done columns only), delete, clear_column, cancel_run, and retry_run.",
+		Description: "Manage Tabby cards. Actions: create, update, move, reorder, archive, unarchive, archive_column (marks_done columns only), delete, clear_column, remove_media, cancel_run, and retry_run.",
 		Meta:        modelAppMeta,
 	}, s.handleCard)
 
@@ -236,7 +237,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_config",
-		Description: "Read or configure Tabby settings, columns, workflows, tags, and backend health. Actions: get, update (theme, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, and delete_tag.",
+		Description: "Read or configure Tabby settings, columns, workflows, tags, reusable prompts, and backend health. Actions: get, update (theme, show_prompts, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
 		Meta:        modelAppMeta,
 	}, s.handleConfig)
 

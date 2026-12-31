@@ -55,6 +55,7 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 			Environment: in.Environment,
 			Tags:        tags,
 			DependsOn:   deps,
+			Paired:      in.Paired != nil && *in.Paired,
 			Author:      author,
 			Approved:    in.Approved,
 		})
@@ -82,6 +83,7 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 			Environment:   in.Environment,
 			Tags:          in.Tags,
 			DependsOn:     in.DependsOn,
+			Paired:        in.Paired,
 			Author:        author,
 			OverrideLease: in.OverrideLease,
 		})
@@ -125,6 +127,11 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 		})
 		if err != nil {
 			return toolErr[CardOutput](err)
+		}
+		if in.OverrideLease {
+			for _, c := range moved {
+				_ = s.stopCardRun(ctx, c.ID)
+			}
 		}
 		rev, _ := s.repo.Revision(ctx)
 		s.notifyBoardChanged(ctx, ids...)
@@ -248,6 +255,27 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 			CardOutput{OK: true, Revision: rev, Cleared: &cleared},
 		)
 
+	case "remove_media":
+		cardID := strings.TrimSpace(in.CardID)
+		if cardID == "" {
+			return mcpui.ErrorResult("card_id is required for remove_media."), CardOutput{}, nil
+		}
+		blobIDs := domain.DedupeStrings(in.MediaBlobIDs)
+		if len(blobIDs) == 0 {
+			return mcpui.ErrorResult("media_blob_ids is required for remove_media."), CardOutput{}, nil
+		}
+		updated, err := s.repo.RemoveCardMedia(ctx, cardID, blobIDs, author, in.OverrideLease)
+		if err != nil {
+			return toolErr[CardOutput](err)
+		}
+		rev, _ := s.repo.Revision(ctx)
+		s.notifyBoardChanged(ctx, cardID)
+		sum := cardSummary(updated)
+		return mcpui.StructuredResult(
+			fmt.Sprintf("Removed %d attachment(s) from card %s.", len(blobIDs), cardID),
+			CardOutput{OK: true, Revision: rev, Card: &sum},
+		)
+
 	case "cancel_run":
 		cardID := strings.TrimSpace(in.CardID)
 		if cardID == "" {
@@ -307,7 +335,7 @@ func (s *Server) handleCard(ctx context.Context, _ *sdkmcp.CallToolRequest, in C
 		)
 
 	default:
-		return mcpui.ErrorResult("Invalid action %q: use create, update, move, reorder, archive, unarchive, archive_column, delete, clear_column, cancel_run, or retry_run.", in.Action), CardOutput{}, nil
+		return mcpui.ErrorResult("Invalid action %q: use create, update, move, reorder, archive, unarchive, archive_column, delete, clear_column, remove_media, cancel_run, or retry_run.", in.Action), CardOutput{}, nil
 	}
 }
 

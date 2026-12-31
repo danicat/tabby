@@ -25,6 +25,8 @@ import {
   IconFilm,
   IconFolder,
   IconImage,
+  IconPlay,
+  IconTrash,
 } from '../../icons';
 import type { TabbyClient } from '../../mcp';
 import type { Card, DirEntry, MediaKind, MediaRef } from '../../types';
@@ -35,6 +37,7 @@ export interface AttachmentGroup {
   fileName: string;
   latest: MediaRef;
   revisions: MediaRef[];
+  allBlobIds: string[];
 }
 
 export interface PreviewRequest {
@@ -54,6 +57,24 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function pauseAllMedia(except?: HTMLMediaElement | null): void {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('video, audio').forEach((el) => {
+    const media = el as HTMLMediaElement;
+    if (media !== except && !media.paused) {
+      media.pause();
+    }
+  });
 }
 
 /**
@@ -91,10 +112,12 @@ export function groupCardAttachments(card: Card | null): AttachmentGroup[] {
         fileName: ref.file_name || ref.blob_id,
         latest: ref,
         revisions: [ref],
+        allBlobIds: [ref.blob_id],
       };
       byKey.set(key, grp);
       groups.push(grp);
     } else {
+      existing.allBlobIds.push(ref.blob_id);
       const prev = existing.revisions[existing.revisions.length - 1];
       if (prev && prev.size_bytes === ref.size_bytes) {
         continue;
@@ -128,6 +151,7 @@ interface AttachmentsSectionProps {
   onPreviewChange: (req: PreviewRequest | null) => void;
   lightboxUrl: string | null;
   onLightboxChange: (url: string | null) => void;
+  onDeleteAttachment?: (group: AttachmentGroup) => void;
   onMarkdownClick: (e: MouseEvent) => void;
   onNotify: (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => void;
 }
@@ -140,10 +164,12 @@ export function AttachmentsSection({
   onPreviewChange,
   lightboxUrl,
   onLightboxChange,
+  onDeleteAttachment,
   onMarkdownClick,
   onNotify,
 }: AttachmentsSectionProps): JSX.Element {
   const [mediaMap, setMediaMap] = useState<Record<string, LoadedMedia>>({});
+  const [durations, setDurations] = useState<Record<string, string>>({});
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set());
   const [saveTarget, setSaveTarget] = useState<MediaRef | null>(null);
   const [saveDirInput, setSaveDirInput] = useState('');
@@ -362,6 +388,17 @@ export function AttachmentsSection({
                       >
                         <IconDownload size={14} />
                       </button>
+                      {onDeleteAttachment && (
+                        <button
+                          type="button"
+                          class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn tabby-media-delete-btn"
+                          aria-label={`Delete ${ref.file_name}`}
+                          data-kit-tooltip="Delete attachment"
+                          onClick={() => onDeleteAttachment(group)}
+                        >
+                          <IconTrash size={13} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -383,7 +420,12 @@ export function AttachmentsSection({
                         <div class="tabby-media-error">{loaded.error}</div>
                       )}
                       {loaded?.url && (
-                        <audio class="tabby-media-audio" controls src={loaded.url} />
+                        <audio
+                          class="tabby-media-audio"
+                          controls
+                          src={loaded.url}
+                          onPlay={(e) => pauseAllMedia(e.currentTarget)}
+                        />
                       )}
                     </div>
                     <figcaption class="tabby-media-caption">
@@ -400,12 +442,24 @@ export function AttachmentsSection({
                       >
                         <IconDownload size={13} />
                       </button>
+                      {onDeleteAttachment && (
+                        <button
+                          type="button"
+                          class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn tabby-media-delete-btn"
+                          aria-label={`Delete ${ref.file_name}`}
+                          data-kit-tooltip="Delete attachment"
+                          onClick={() => onDeleteAttachment(group)}
+                        >
+                          <IconTrash size={13} />
+                        </button>
+                      )}
                     </figcaption>
                   </figure>
                 );
               }
 
               const isVideo = kind === 'video';
+              const durationLabel = durations[ref.blob_id];
               return (
                 <figure key={group.key} class="tabby-media-item">
                   {loaded?.loading && (
@@ -415,19 +469,50 @@ export function AttachmentsSection({
                   )}
                   {loaded?.error && <div class="tabby-media-error">{loaded.error}</div>}
                   {loaded?.url && isVideo && (
-                    <video
-                      class="tabby-media-video"
-                      controls
-                      playsInline
-                      src={loaded.url}
-                    />
+                    <button
+                      type="button"
+                      class="tabby-media-video-btn"
+                      aria-label={`Play ${ref.file_name}`}
+                      data-kit-tooltip="Click to play video"
+                      onClick={() => {
+                        pauseAllMedia();
+                        onPreviewChange({ group, blobId: ref.blob_id });
+                      }}
+                    >
+                      <video
+                        class="tabby-media-video-poster"
+                        preload="metadata"
+                        muted
+                        playsInline
+                        src={loaded.url}
+                        onLoadedMetadata={(e) => {
+                          const label = formatDuration(e.currentTarget.duration);
+                          if (label) {
+                            setDurations((prev) =>
+                              prev[ref.blob_id] === label
+                                ? prev
+                                : { ...prev, [ref.blob_id]: label },
+                            );
+                          }
+                        }}
+                      />
+                      <span class="tabby-media-play-badge" aria-hidden="true">
+                        <IconPlay size={20} />
+                      </span>
+                      {durationLabel && (
+                        <span class="tabby-media-duration">{durationLabel}</span>
+                      )}
+                    </button>
                   )}
                   {loaded?.url && !isVideo && (
                     <button
                       type="button"
                       class="tabby-media-img-btn"
                       data-kit-tooltip="Click to preview full size"
-                      onClick={() => onPreviewChange({ group, blobId: ref.blob_id })}
+                      onClick={() => {
+                        pauseAllMedia();
+                        onPreviewChange({ group, blobId: ref.blob_id });
+                      }}
                     >
                       <img
                         class="tabby-media-img"
@@ -453,6 +538,17 @@ export function AttachmentsSection({
                     >
                       <IconDownload size={13} />
                     </button>
+                    {onDeleteAttachment && (
+                      <button
+                        type="button"
+                        class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn tabby-media-delete-btn"
+                        aria-label={`Delete ${ref.file_name}`}
+                        data-kit-tooltip="Delete attachment"
+                        onClick={() => onDeleteAttachment(group)}
+                      >
+                        <IconTrash size={13} />
+                      </button>
+                    )}
                   </figcaption>
                 </figure>
               );
@@ -469,8 +565,12 @@ export function AttachmentsSection({
         onSelectGroup={(nextGroup) =>
           onPreviewChange({ group: nextGroup, blobId: nextGroup.latest.blob_id })
         }
-        onClose={() => onPreviewChange(null)}
+        onClose={() => {
+          pauseAllMedia();
+          onPreviewChange(null);
+        }}
         onSaveAs={handleOpenSaveDialog}
+        onDelete={onDeleteAttachment}
         onMarkdownClick={onMarkdownClick}
         onNotify={onNotify}
       />

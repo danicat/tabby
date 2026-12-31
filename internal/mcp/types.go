@@ -63,6 +63,7 @@ type OpenTabbyOutput struct {
 	Workspaces       []domain.DiscoveredWorkspace `json:"workspaces"`
 	Workflows        []domain.Workflow            `json:"workflows"`
 	Tags             []domain.TagDef              `json:"tags"`
+	Prompts          []domain.Prompt              `json:"prompts"`
 	Attention        []AttentionItem              `json:"attention"`
 	LiveRuns         []domain.LiveRun             `json:"live_runs"`
 	ArchivedCount    int                          `json:"archived_count"`
@@ -135,6 +136,7 @@ type QueryOutput struct {
 	Workspaces *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
 	Workflows  *[]domain.Workflow            `json:"workflows,omitempty"`
 	Tags       *[]domain.TagDef              `json:"tags,omitempty"`
+	Prompts    *[]domain.Prompt              `json:"prompts,omitempty"`
 	Card       *domain.Card                  `json:"card,omitempty"`
 	Attention    *[]AttentionItem            `json:"attention,omitempty"`
 	LiveRuns      *[]domain.LiveRun           `json:"live_runs,omitempty"`
@@ -146,20 +148,21 @@ type QueryOutput struct {
 }
 
 type CardInput struct {
-	Action        string        `json:"action" jsonschema:"Action to perform: create, update, move, reorder, archive, unarchive, archive_column, delete, clear_column, cancel_run, or retry_run."`
-	CardID        string        `json:"card_id,omitempty" jsonschema:"Target card ID (for example T-0001). Required for update, archive, unarchive, delete, cancel_run, and retry_run; accepted with or instead of card_ids for move."`
+	Action        string        `json:"action" jsonschema:"Action to perform: create, update, move, reorder, archive, unarchive, archive_column, delete, clear_column, remove_media, cancel_run, or retry_run."`
+	CardID        string        `json:"card_id,omitempty" jsonschema:"Target card ID (for example T-0001). Required for update, archive, unarchive, delete, remove_media, cancel_run, and retry_run; accepted with or instead of card_ids for move."`
 	CardIDs       []string      `json:"card_ids,omitempty" jsonschema:"List of card IDs. Required for reorder (desired column order) and accepted for batch move."`
 	BaseRevision  *uint64       `json:"base_revision,omitempty" jsonschema:"Optional optimistic-concurrency card revision for update; fails with a revision conflict if the card changed."`
 	Title         *string             `json:"title,omitempty" jsonschema:"Card title. Required for create; optional for update."`
 	Description   *string             `json:"description,omitempty" jsonschema:"Markdown card description and acceptance checklist. Optional for create and update."`
 	Environment   *domain.Environment `json:"environment,omitempty" jsonschema:"Optional execution environment {path, mode} where mode is folder, git, or worktree (pass {path: \"\"} on update to clear)."`
-	Tags          *[]string           `json:"tags,omitempty" jsonschema:"Tag names attached to the card (for example bug, no-code, or project:demo). Optional for create and update."`
-	DependsOn     *[]string           `json:"depends_on,omitempty" jsonschema:"Optional list of prerequisite card IDs (for example [\"T-0001\"]) that must reach a marks_done column or be archived as completed before automatic columns run this card."`
-	Column        string        `json:"column,omitempty" jsonschema:"Column ID. Optional target for create (defaults to first column) and unarchive (defaults to previous column); required for move, reorder, archive_column, and clear_column (marks_done columns only)."`
+	Tags           *[]string           `json:"tags,omitempty" jsonschema:"Tag names attached to the card (for example bug, no-code, or project:demo). Optional for create and update."`
+	DependsOn      *[]string           `json:"depends_on,omitempty" jsonschema:"Optional list of prerequisite card IDs (for example [\"T-0001\"]) that must reach a marks_done column or be archived as completed before automatic columns run this card."`
+	Paired         *bool               `json:"paired,omitempty" jsonschema:"Flag card for interactive human-agent pairing (true) so automatic columns skip it instead of running a cold worker."`
+	Column         string              `json:"column,omitempty" jsonschema:"Column ID. Optional target for create (defaults to first column) and unarchive (defaults to previous column); required for move, reorder, archive_column, and clear_column (marks_done columns only)."`
 	Position      int           `json:"position,omitempty" jsonschema:"Optional zero-based insert position in the target column for create or move."`
 	Reason        string        `json:"reason,omitempty" jsonschema:"Optional plain-English explanation recorded on move, archive, or retry_run events."`
 	Outcome       string        `json:"outcome,omitempty" jsonschema:"Archive outcome for action archive: completed or aborted (defaults to completed for marks_done columns and aborted otherwise)."`
-	MediaBlobIDs  []string      `json:"media_blob_ids,omitempty" jsonschema:"Optional existing stored blob IDs to attach to a move event alongside reason."`
+	MediaBlobIDs  []string      `json:"media_blob_ids,omitempty" jsonschema:"Optional existing stored blob IDs to attach to a move event alongside reason, or blob IDs to remove for action remove_media."`
 	Author        domain.Author `json:"author,omitempty" jsonschema:"Actor recording the change: agent (default) or human."`
 	Approved      bool          `json:"approved,omitempty" jsonschema:"Set true only after explicit human approval when moving into a requires_approval column or deleting a card as agent."`
 	OverrideLease bool          `json:"override_lease,omitempty" jsonschema:"Set true to force update or move on a card locked by an active automated run."`
@@ -192,22 +195,26 @@ type NoteOutput struct {
 }
 
 type ConfigInput struct {
-	Action         string          `json:"action" jsonschema:"Action to perform: get, update, health, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, or delete_tag."`
-	Theme          string          `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
-	DefaultModel   *string         `json:"default_model,omitempty" jsonschema:"Default model identifier for automatic columns when action is update (pass empty string to clear)."`
-	WorkspaceRoots *[]string       `json:"workspace_roots,omitempty" jsonschema:"List of local directory paths scanned for git workspaces when action is update."`
-	Locked         *bool           `json:"locked,omitempty" jsonschema:"Lock (true) or unlock (false) board layout reconfiguration (creating, deleting, or reordering columns) when action is update."`
-	Columns        []domain.Column `json:"columns,omitempty" jsonschema:"Full ordered column definitions replacing the board columns when action is update."`
-	Column         *domain.Column  `json:"column,omitempty" jsonschema:"New column definition to insert when action is create_column."`
-	ColumnPosition *int            `json:"column_position,omitempty" jsonschema:"Optional zero-based insert index for create_column (appends to end when omitted or past the last column)."`
-	ColumnIDs      []string        `json:"column_ids,omitempty" jsonschema:"Full ordered list of existing column IDs when action is reorder_columns."`
-	WorkflowName   string          `json:"workflow_name,omitempty" jsonschema:"Workflow slug identifier (lowercase letters, digits, hyphens, underscores). Required for save_workflow and delete_workflow."`
-	WorkflowTitle  string          `json:"workflow_title,omitempty" jsonschema:"Human-readable workflow title for save_workflow."`
-	WorkflowBody   string          `json:"workflow_body,omitempty" jsonschema:"Plain-text workflow instructions attached to columns for save_workflow."`
-	TagName        string          `json:"tag_name,omitempty" jsonschema:"Tag name to define or remove. Required for save_tag and delete_tag."`
-	TagColor       string          `json:"tag_color,omitempty" jsonschema:"Optional 6-digit hex text color (for example #ffffff) for save_tag."`
-	TagBackground  string          `json:"tag_background,omitempty" jsonschema:"Optional 6-digit hex background color (for example #2563eb) for save_tag."`
-	TagDescription string          `json:"tag_description,omitempty" jsonschema:"Optional plain-English description or mini-prompt (no length limit) for save_tag. Shown on hover and injected into automated runner task prompts when a card has this tag."`
+	Action             string          `json:"action" jsonschema:"Action to perform: get, update, health, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
+	Theme              string          `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
+	ShowPrompts        *bool           `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
+	DefaultModel       *string         `json:"default_model,omitempty" jsonschema:"Default model identifier for automatic columns when action is update (pass empty string to clear)."`
+	WorkspaceRoots     *[]string       `json:"workspace_roots,omitempty" jsonschema:"List of local directory paths scanned for git workspaces when action is update."`
+	Locked             *bool           `json:"locked,omitempty" jsonschema:"Lock (true) or unlock (false) board layout reconfiguration (creating, deleting, or reordering columns) when action is update."`
+	Columns            []domain.Column `json:"columns,omitempty" jsonschema:"Full ordered column definitions replacing the board columns when action is update."`
+	Column             *domain.Column  `json:"column,omitempty" jsonschema:"New column definition to insert when action is create_column."`
+	ColumnPosition     *int            `json:"column_position,omitempty" jsonschema:"Optional zero-based insert index for create_column (appends to end when omitted or past the last column)."`
+	ColumnIDs          []string        `json:"column_ids,omitempty" jsonschema:"Full ordered list of existing column IDs when action is reorder_columns."`
+	WorkflowName       string          `json:"workflow_name,omitempty" jsonschema:"Workflow slug identifier (lowercase letters, digits, hyphens, underscores). Required for save_workflow and delete_workflow."`
+	WorkflowTitle      string          `json:"workflow_title,omitempty" jsonschema:"Human-readable workflow title for save_workflow."`
+	WorkflowBody       string          `json:"workflow_body,omitempty" jsonschema:"Plain-text workflow instructions attached to columns for save_workflow."`
+	TagName            string          `json:"tag_name,omitempty" jsonschema:"Tag name to define or remove. Required for save_tag and delete_tag."`
+	TagColor           string          `json:"tag_color,omitempty" jsonschema:"Optional 6-digit hex text color (for example #ffffff) for save_tag."`
+	TagBackground      string          `json:"tag_background,omitempty" jsonschema:"Optional 6-digit hex background color (for example #2563eb) for save_tag."`
+	TagDescription     string          `json:"tag_description,omitempty" jsonschema:"Optional plain-English description or mini-prompt (no length limit) for save_tag. Shown on hover and injected into automated runner task prompts when a card has this tag."`
+	PromptName         string          `json:"prompt_name,omitempty" jsonschema:"Reusable prompt name (for example PO: Game Studio). Required for save_prompt and delete_prompt."`
+	PromptPreviousName string          `json:"prompt_previous_name,omitempty" jsonschema:"Optional previous prompt name when renaming an existing prompt via save_prompt."`
+	PromptBody         string          `json:"prompt_body,omitempty" jsonschema:"Reusable prompt text to store for save_prompt."`
 }
 
 type HealthStatus struct {
@@ -226,6 +233,8 @@ type ConfigOutput struct {
 	Workflows        *[]domain.Workflow            `json:"workflows,omitempty"`
 	Tag              *domain.TagDef                `json:"tag,omitempty"`
 	Tags             *[]domain.TagDef              `json:"tags,omitempty"`
+	Prompt           *domain.Prompt                `json:"prompt,omitempty"`
+	Prompts          *[]domain.Prompt              `json:"prompts,omitempty"`
 	Health           *HealthStatus                 `json:"health,omitempty"`
 }
 
@@ -246,6 +255,7 @@ type AppSyncOutput struct {
 	Workspaces       *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
 	Workflows        *[]domain.Workflow            `json:"workflows,omitempty"`
 	Tags             *[]domain.TagDef              `json:"tags,omitempty"`
+	Prompts          *[]domain.Prompt              `json:"prompts,omitempty"`
 	Attention        *[]AttentionItem              `json:"attention,omitempty"`
 	LiveRuns         *[]domain.LiveRun             `json:"live_runs,omitempty"`
 	ArchivedCount    *int                          `json:"archived_count,omitempty"`

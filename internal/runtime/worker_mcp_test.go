@@ -268,3 +268,148 @@ func TestWorkerMCPFullLifecycleAndScoping(t *testing.T) {
 
 	_ = json.Valid(nil)
 }
+
+func TestWorkerMCPCreateBacklogCard(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	st := newTestStore(t)
+	ws := t.TempDir()
+	saveColumns(t, ctx, st, []string{filepath.Dir(ws)}, []domain.Column{
+		{ID: "backlog", Label: "Backlog", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+		{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, RequiresApproval: true},
+		{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, Prompt: "File follow-up cards."},
+		{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+	})
+
+	parent, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "Architecture spike",
+		Description: "Create sequenced implementation cards.",
+		Column:      "deploy",
+		Tags:        []string{"project:demo", "spike"},
+		Environment: &domain.Environment{Path: ws, Mode: domain.EnvModeFolder},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "spike-worker", Version: "1.0.0"}, nil)
+		sess, err := client.Connect(runCtx, &sdkmcp.StreamableClientTransport{
+			Endpoint: spec.WorkerMCP.URL,
+			HTTPClient: &http.Client{
+				Transport: bearerRoundTripper{token: spec.WorkerMCP.BearerToken, base: http.DefaultTransport},
+			},
+		}, nil)
+		if err != nil {
+			return backend.RunResult{Err: err}
+		}
+		defer func() { _ = sess.Close() }()
+
+		// Create card 1 inheriting workspace + project:demo tag.
+		res1, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name: "task_create_backlog",
+			Arguments: map[string]any{
+				"title":       "Phase 1: Core schema",
+				"description": "- [ ] Define schema",
+				"tags":        []string{"feature"},
+			},
+		})
+		if err != nil || res1.IsError {
+			t.Errorf("create backlog task 1 failed: res=%+v err=%v", res1, err)
+		}
+		var out1 struct {
+			TaskID string `json:"task_id"`
+		}
+		raw1, _ := json.Marshal(res1.StructuredContent)
+		_ = json.Unmarshal(raw1, &out1)
+		if out1.TaskID == "" {
+			t.Errorf("expected task_id from task 1, got %s", raw1)
+		}
+
+		// Create card 2 depending on card 1, paired, without workspace environment.
+		res2, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name: "task_create_backlog",
+			Arguments: map[string]any{
+				"title":               "Phase 2: UX review",
+				"description":         "- [ ] Review mockups",
+				"depends_on":          []string{out1.TaskID},
+				"paired":              true,
+				"inherit_environment": false,
+			},
+		})
+		if err != nil || res2.IsError {
+			t.Errorf("create backlog task 2 failed: res=%+v err=%v", res2, err)
+		}
+
+		// Empty title must fail fast.
+		badRes, _ := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name: "task_create_backlog",
+			Arguments: map[string]any{
+				"title":       "",
+				"description": "missing title",
+			},
+		})
+		if !badRes.IsError {
+			t.Errorf("expected empty title to fail")
+		}
+
+		_, _ = sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name: "task_finish",
+			Arguments: map[string]any{
+				"outcome": "advance",
+				"summary": "Created 2 follow-up cards in Backlog.",
+			},
+		})
+		return backend.RunResult{}
+	})
+
+	orch, err := runtime.New(runtime.Config{
+		Repo: st, Backend: fb,
+		LeaderLockPath: filepath.Join(t.TempDir(), "leader.lock"),
+		TickInterval:   20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor(t, 5*time.Second, func() bool {
+		c, err := st.GetCard(ctx, parent.ID)
+		return err == nil && c.Column == "done"
+	}, "parent card advances to done")
+
+	all, err := st.ListFullCards(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c1, c2 *domain.Card
+	for i := range all {
+		switch all[i].Title {
+		case "Phase 1: Core schema":
+			c1 = &all[i]
+		case "Phase 2: UX review":
+			c2 = &all[i]
+		}
+	}
+	if c1 == nil || c2 == nil {
+		t.Fatalf("expected both follow-up cards created, got %d total cards", len(all))
+	}
+	if c1.Column != "backlog" || c2.Column != "backlog" {
+		t.Fatalf("expected both cards in backlog, got %q and %q", c1.Column, c2.Column)
+	}
+	if c1.EnvPath() != ws || c2.EnvPath() != "" {
+		t.Fatalf("unexpected environments: c1=%q c2=%q", c1.EnvPath(), c2.EnvPath())
+	}
+	if !domain.HasTag(c1.Tags, "project:demo") || !domain.HasTag(c1.Tags, "feature") {
+		t.Fatalf("c1 should inherit project:demo and keep feature, got %v", c1.Tags)
+	}
+	if !c2.Paired || len(c2.DependsOn) != 1 || c2.DependsOn[0] != c1.ID {
+		t.Fatalf("c2 paired/depends_on mismatch: paired=%v depends_on=%v", c2.Paired, c2.DependsOn)
+	}
+}

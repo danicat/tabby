@@ -509,7 +509,7 @@ func (o *Orchestrator) pickTopCard(board domain.Board, col domain.Column, byID m
 	candidates = append(candidates, rest...)
 
 	for _, c := range candidates {
-		if tried[c.ID] || c.EnvPath() == "" || len(c.BlockedBy) > 0 {
+		if tried[c.ID] || c.Paired || c.EnvPath() == "" || len(c.BlockedBy) > 0 {
 			continue
 		}
 		if !c.ActiveRun.IsActive(now) && !o.isBusy("", c.ID) && c.StageStatus == "" {
@@ -1187,14 +1187,14 @@ func (o *Orchestrator) applyAdvance(ctx, runCtx context.Context, board domain.Bo
 		})
 		_, _ = o.cfg.Repo.AppendEvent(ctx, card.ID, domain.Event{
 			Author: domain.AuthorAgent, Kind: "completed",
-			FromCol: col.ID, Body: summary, Media: media, FactStrip: facts,
+			FromCol: col.ID, Body: summary, Media: media, RunURI: leaseRunID, FactStrip: facts,
 		})
 		o.emitChange()
 		return
 	}
 	_, err := o.cfg.Repo.MoveCards(ctx, domain.MoveCards{
 		CardIDs: []string{card.ID}, ToColumn: nextCol.ID, Author: domain.AuthorAgent,
-		Reason: summary, OverrideLease: true, FactStrip: facts, Media: media,
+		Reason: summary, OverrideLease: true, RunURI: leaseRunID, FactStrip: facts, Media: media,
 	})
 	if errors.Is(err, store.ErrApprovalRequired) {
 		o.escalate(ctx, col, card, leaseRunID, fmt.Sprintf("Stage passed; explicit sign-off required to enter %q: %s", nextCol.Label, summary), facts, media)
@@ -1213,7 +1213,7 @@ func (o *Orchestrator) applyAdvance(ctx, runCtx context.Context, board domain.Bo
 func (o *Orchestrator) applyReject(ctx context.Context, board domain.Board, col domain.Column, card domain.Card, leaseRunID, summary string, facts *domain.FactStrip, media []domain.MediaRef) {
 	_, _ = o.cfg.Repo.AppendEvent(ctx, card.ID, domain.Event{
 		Author: domain.AuthorAgent, Kind: "rejected",
-		FromCol: col.ID, Body: summary, Media: media, FactStrip: facts,
+		FromCol: col.ID, Body: summary, Media: media, RunURI: leaseRunID, FactStrip: facts,
 	})
 	if domain.ShouldEscalate(col, card.Events) {
 		o.escalate(ctx, col, card, leaseRunID, fmt.Sprintf("Retry limit (%d) reached on %q: %s", col.MaxRetries, col.Label, summary), facts, nil)
@@ -1234,7 +1234,7 @@ func (o *Orchestrator) applyReject(ctx context.Context, board domain.Board, col 
 	}
 	if _, err := o.cfg.Repo.MoveCards(ctx, domain.MoveCards{
 		CardIDs: []string{card.ID}, ToColumn: bounceTo, Author: domain.AuthorAgent,
-		Reason: summary, Approved: true, OverrideLease: true, FactStrip: facts,
+		Reason: summary, Approved: true, OverrideLease: true, RunURI: leaseRunID, FactStrip: facts,
 	}); err != nil {
 		o.escalate(ctx, col, card, leaseRunID, fmt.Sprintf("Could not bounce card to %q (%v): %s", bounceTo, err, summary), facts, nil)
 		return

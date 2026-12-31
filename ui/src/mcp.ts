@@ -34,6 +34,7 @@ import type {
   NotePayload,
   OpenTabbyPayload,
   PlanPayload,
+  PromptDef,
   QueryCardPayload,
   QueryRunsPayload,
   SaveMediaPayload,
@@ -264,6 +265,16 @@ export class TabbyClient {
     return Boolean(caps?.message);
   }
 
+  canUpdateModelContext(): boolean {
+    if (!this.connected) return false;
+    const caps = this.app.getHostCapabilities();
+    return Boolean(caps?.updateModelContext);
+  }
+
+  canPairWithChat(): boolean {
+    return this.canSendMessage() || this.canUpdateModelContext();
+  }
+
   async sendMessage(text: string): Promise<void> {
     if (!this.connected) {
       throw new ToolError('Tabby is not connected to a chat host. Reopen from a conversation.');
@@ -273,8 +284,27 @@ export class TabbyClient {
       content: [{ type: 'text', text }],
     });
     if (res?.isError) {
-      throw new ToolError('Could not send your plan to chat. Try again or reply directly in chat.');
+      throw new ToolError('Could not send your message to chat. Try again or reply directly in chat.');
     }
+  }
+
+  async updateModelContext(text: string, label?: string): Promise<void> {
+    if (!this.connected) {
+      throw new ToolError('Tabby is not connected to a chat host. Open Tabby in the side pane beside a chat.');
+    }
+    if (!text) {
+      await this.app.updateModelContext({ content: [] });
+      return;
+    }
+    const params: Record<string, unknown> = {
+      content: [{ type: 'text', text }],
+    };
+    if (label) {
+      params._meta = { 'com.google.antigravity/ui': { label } };
+    }
+    await this.app.updateModelContext(
+      params as unknown as Parameters<App['updateModelContext']>[0],
+    );
   }
 
   reportInlineHeight(height: number): void {
@@ -342,6 +372,7 @@ export class TabbyClient {
       | 'archive_column'
       | 'delete'
       | 'clear_column'
+      | 'remove_media'
       | 'cancel_run'
       | 'retry_run';
     card_id?: string;
@@ -352,6 +383,7 @@ export class TabbyClient {
     environment?: CardEnvironment;
     tags?: string[];
     depends_on?: string[];
+    paired?: boolean;
     column?: string;
     position?: number;
     reason?: string;
@@ -386,8 +418,12 @@ export class TabbyClient {
       | 'delete_workflow'
       | 'list_tags'
       | 'save_tag'
-      | 'delete_tag';
+      | 'delete_tag'
+      | 'list_prompts'
+      | 'save_prompt'
+      | 'delete_prompt';
     theme?: ThemePreference;
+    show_prompts?: boolean;
     default_model?: string;
     workspace_roots?: string[];
     locked?: boolean;
@@ -402,8 +438,27 @@ export class TabbyClient {
     tag_color?: string;
     tag_background?: string;
     tag_description?: string;
+    prompt_name?: string;
+    prompt_previous_name?: string;
+    prompt_body?: string;
   }): Promise<ConfigPayload> {
     return this.callTool<ConfigPayload>('tabby_config', args);
+  }
+
+  savePrompt(input: { name: string; body: string; previous_name?: string }): Promise<ConfigPayload> {
+    return this.config({
+      action: 'save_prompt',
+      prompt_name: input.name,
+      prompt_previous_name: input.previous_name,
+      prompt_body: input.body,
+    });
+  }
+
+  deletePrompt(name: string): Promise<ConfigPayload> {
+    return this.config({
+      action: 'delete_prompt',
+      prompt_name: name,
+    });
   }
 
   saveTag(input: {

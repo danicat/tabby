@@ -37,6 +37,10 @@ type Repository interface {
 	SaveTag(ctx context.Context, t domain.TagDef) (domain.TagDef, error)
 	DeleteTag(ctx context.Context, name string) error
 
+	ListPrompts(ctx context.Context) ([]domain.Prompt, error)
+	SavePrompt(ctx context.Context, p domain.Prompt, previousName string) (domain.Prompt, error)
+	DeletePrompt(ctx context.Context, name string) error
+
 	ListCards(ctx context.Context, f domain.CardFilter) ([]domain.CardSummary, error)
 	ListFullCards(ctx context.Context) ([]domain.Card, error)
 	ListArchivedFullCards(ctx context.Context) ([]domain.Card, error)
@@ -50,6 +54,7 @@ type Repository interface {
 	ArchiveColumn(ctx context.Context, colID string, author domain.Author) (int, error)
 	DeleteCard(ctx context.Context, cardID string) error
 	ClearColumn(ctx context.Context, colID string) (int, error)
+	RemoveCardMedia(ctx context.Context, cardID string, blobIDs []string, author domain.Author, overrideLease bool) (domain.Card, error)
 	AppendEvent(ctx context.Context, cardID string, ev domain.Event) (domain.Event, error)
 
 	ClaimCard(ctx context.Context, cardID string, lease domain.RunLease) (domain.Card, error)

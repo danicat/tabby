@@ -28,6 +28,7 @@ import (
 const (
 	maxInlineReadTextBytes  = 512 << 10 // 512 KiB returned directly as MCP text
 	maxInlineReadImageBytes = 10 << 20  // 10 MiB returned directly as MCP ImageContent
+	maxBacklogCardsPerRun   = 20        // per-run cap on follow-up backlog cards created by one worker
 )
 
 // workerMCPHub hosts the in-process Streamable HTTP MCP endpoint on 127.0.0.1:0
@@ -54,10 +55,11 @@ type workerSession struct {
 	orch           *Orchestrator
 	server         *sdkmcp.Server
 
-	mu          sync.Mutex
-	verdict     *backend.StageVerdict
-	attachments []domain.MediaRef
-	stageDir    string
+	mu           sync.Mutex
+	verdict      *backend.StageVerdict
+	attachments  []domain.MediaRef
+	stageDir     string
+	createdCards int
 }
 
 func startWorkerMCPHub(orch *Orchestrator) (*workerMCPHub, error) {
@@ -253,6 +255,24 @@ type taskCommentInput struct {
 	Body string `json:"body" jsonschema:"Concise plain-English progress note to record on this task."`
 }
 
+type taskCreateBacklogInput struct {
+	Title              string   `json:"title" jsonschema:"Short outcome-focused title for the new follow-up task."`
+	Description        string   `json:"description" jsonschema:"Self-contained Markdown specification and acceptance criteria for the new task."`
+	Tags               []string `json:"tags,omitempty" jsonschema:"Optional tags for the new task (for example feature, bug, or spike). Parent project:* tags are inherited automatically unless already present."`
+	DependsOn          []string `json:"depends_on,omitempty" jsonschema:"Optional prerequisite task IDs (for example earlier follow-up tasks just created during this run)."`
+	Paired             bool     `json:"paired,omitempty" jsonschema:"Set true to flag the follow-up task for interactive human-agent pairing (automatic stages will skip it)."`
+	InheritEnvironment *bool    `json:"inherit_environment,omitempty" jsonschema:"Copy this task's execution environment onto the new task (defaults to true when this task has an environment; set false for no-code tasks)."`
+}
+
+type taskCreateBacklogOutput struct {
+	TaskID    string   `json:"task_id"`
+	Title     string   `json:"title"`
+	Column    string   `json:"column"`
+	Tags      []string `json:"tags,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
+	Paired    bool     `json:"paired,omitempty"`
+}
+
 type taskFinishInput struct {
 	Outcome   string   `json:"outcome" jsonschema:"Final verdict: advance (task passed), reject (rework needed), or blocked (external blocker or environment failure)."`
 	Summary   string   `json:"summary" jsonschema:"Concise plain-English verdict-first summary (2 to 4 lines)."`
@@ -279,6 +299,11 @@ func (s *workerSession) buildMCPServer() *sdkmcp.Server {
 		Name:        "task_comment",
 		Description: "Post an optional concise plain-English progress note on this task while working.",
 	}, s.handleTaskComment)
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "task_create_backlog",
+		Description: "Create a follow-up task in Backlog (the first manual intake stage) when your task or workflow recommends filing follow-up work. Supports depends_on chaining, tags, and paired mode.",
+	}, s.handleTaskCreateBacklog)
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "task_finish",
@@ -551,6 +576,107 @@ func (s *workerSession) handleTaskComment(ctx context.Context, _ *sdkmcp.CallToo
 	return &sdkmcp.CallToolResult{
 		Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: fmt.Sprintf("Recorded comment on %s.", s.cardID)}},
 	}, nil, nil
+}
+
+func findBacklogIntakeColumn(board domain.Board) (domain.Column, bool) {
+	for _, col := range board.Columns {
+		if col.Mode == domain.ColumnModeManual && !col.RequiresApproval && !col.MarksDone {
+			return col, true
+		}
+	}
+	return domain.Column{}, false
+}
+
+func (s *workerSession) handleTaskCreateBacklog(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskCreateBacklogInput) (*sdkmcp.CallToolResult, taskCreateBacklogOutput, error) {
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		return workerErrResult("title is required for task_create_backlog."), taskCreateBacklogOutput{}, nil
+	}
+	desc := strings.TrimSpace(in.Description)
+	if desc == "" {
+		return workerErrResult("description is required for task_create_backlog."), taskCreateBacklogOutput{}, nil
+	}
+
+	s.mu.Lock()
+	if s.createdCards >= maxBacklogCardsPerRun {
+		s.mu.Unlock()
+		return workerErrResult("Per-run limit reached: a worker may create at most %d follow-up backlog tasks per run.", maxBacklogCardsPerRun), taskCreateBacklogOutput{}, nil
+	}
+	s.mu.Unlock()
+
+	board, err := s.orch.cfg.Repo.GetBoard(ctx)
+	if err != nil {
+		return workerErrResult("Failed to load board: %v", err), taskCreateBacklogOutput{}, nil
+	}
+	intakeCol, ok := findBacklogIntakeColumn(board)
+	if !ok {
+		return workerErrResult("Cannot create backlog task: board has no manual intake column without approval gates."), taskCreateBacklogOutput{}, nil
+	}
+
+	parentCard, err := s.orch.cfg.Repo.GetCard(ctx, s.cardID)
+	if err != nil {
+		return workerErrResult("Failed to load parent task %s: %v", s.cardID, err), taskCreateBacklogOutput{}, nil
+	}
+
+	var env *domain.Environment
+	inheritEnv := in.InheritEnvironment == nil || *in.InheritEnvironment
+	if inheritEnv && parentCard.Environment != nil && strings.TrimSpace(parentCard.Environment.Path) != "" {
+		cp := *parentCard.Environment
+		env = &cp
+	}
+
+	tags := domain.DedupeStrings(in.Tags)
+	hasProjectTag := false
+	for _, t := range tags {
+		if strings.HasPrefix(strings.ToLower(t), "project:") {
+			hasProjectTag = true
+			break
+		}
+	}
+	if !hasProjectTag {
+		for _, t := range parentCard.Tags {
+			if strings.HasPrefix(strings.ToLower(t), "project:") {
+				tags = append([]string{t}, tags...)
+			}
+		}
+		tags = domain.DedupeStrings(tags)
+	}
+
+	created, err := s.orch.cfg.Repo.CreateCard(ctx, domain.CreateCard{
+		Title:       title,
+		Description: desc,
+		Column:      intakeCol.ID,
+		Environment: env,
+		Tags:        tags,
+		DependsOn:   in.DependsOn,
+		Paired:      in.Paired,
+		Author:      domain.AuthorAgent,
+	})
+	if err != nil {
+		return workerErrResult("Failed creating backlog task: %v", err), taskCreateBacklogOutput{}, nil
+	}
+
+	s.mu.Lock()
+	s.createdCards++
+	s.mu.Unlock()
+	s.orch.emitChange()
+
+	out := taskCreateBacklogOutput{
+		TaskID:    created.ID,
+		Title:     created.Title,
+		Column:    created.Column,
+		Tags:      created.Tags,
+		DependsOn: created.DependsOn,
+		Paired:    created.Paired,
+	}
+	raw, _ := json.MarshalIndent(out, "", "  ")
+	return &sdkmcp.CallToolResult{
+		Content: []sdkmcp.Content{
+			&sdkmcp.TextContent{
+				Text: fmt.Sprintf("Created backlog task %s (%s) in %q.\n%s", created.ID, created.Title, intakeCol.Label, string(raw)),
+			},
+		},
+	}, out, nil
 }
 
 func (s *workerSession) handleTaskFinish(_ context.Context, _ *sdkmcp.CallToolRequest, in taskFinishInput) (*sdkmcp.CallToolResult, any, error) {

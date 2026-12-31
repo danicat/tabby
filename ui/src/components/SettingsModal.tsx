@@ -32,6 +32,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onSaveSettings: (patch: {
     theme: ThemePreference;
+    show_prompts: boolean;
     default_model: string;
     workspace_roots: string[];
   }) => Promise<void>;
@@ -50,6 +51,7 @@ export function SettingsModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [theme, setTheme] = useState<ThemePreference>('system');
+  const [showPrompts, setShowPrompts] = useState(false);
   const [defaultModel, setDefaultModel] = useState('');
   const [rootsRaw, setRootsRaw] = useState('');
   const [saving, setSaving] = useState(false);
@@ -63,6 +65,7 @@ export function SettingsModal({
           ? settings.theme
           : 'system',
       );
+      setShowPrompts(Boolean(settings.show_prompts));
       setDefaultModel(board?.default_model ?? '');
       setRootsRaw((board?.workspace_roots ?? []).join('\n'));
       setSaving(false);
@@ -85,6 +88,7 @@ export function SettingsModal({
         .filter(Boolean);
       await onSaveSettings({
         theme,
+        show_prompts: showPrompts,
         default_model: defaultModel.trim(),
         workspace_roots: workspaceRoots,
       });
@@ -191,6 +195,22 @@ export function SettingsModal({
             />
             <span class="tabby-muted-text">{repoCountLine}</span>
           </div>
+
+          <label class="tabby-settings-toggle-row">
+            <input
+              type="checkbox"
+              class="tabby-inline-checkbox"
+              checked={showPrompts}
+              disabled={saving}
+              onChange={(e) => setShowPrompts((e.target as HTMLInputElement).checked)}
+            />
+            <span class="tabby-settings-toggle-copy">
+              <span class="kit-label">Show Prompts tab</span>
+              <span class="tabby-muted-text">
+                Show the reusable Prompts drawer in Tabby and the Side Pane.
+              </span>
+            </span>
+          </label>
         </div>
 
         <div class="kit-settings-footer">

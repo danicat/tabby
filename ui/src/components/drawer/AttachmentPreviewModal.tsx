@@ -22,13 +22,16 @@ import {
   IconClose,
   IconCopy,
   IconDownload,
+  IconExpand,
   IconFile,
+  IconShrink,
+  IconTrash,
 } from '../../icons';
 import { renderMarkdown } from '../../markdown';
 import { isSafeHttpUrl, type TabbyClient } from '../../mcp';
 import type { MediaRef } from '../../types';
 import { FilterCombobox } from '../FilterCombobox';
-import { formatBytes, type AttachmentGroup } from './AttachmentsSection';
+import { formatBytes, pauseAllMedia, type AttachmentGroup } from './AttachmentsSection';
 
 const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024; // 2 MiB text preview cap
 const MAX_CSV_PREVIEW_ROWS = 500;
@@ -264,6 +267,7 @@ interface AttachmentPreviewModalProps {
   onSelectGroup: (group: AttachmentGroup) => void;
   onClose: () => void;
   onSaveAs: (ref: MediaRef) => void;
+  onDelete?: (group: AttachmentGroup) => void;
   onMarkdownClick: (e: MouseEvent) => void;
   onNotify: (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => void;
 }
@@ -276,6 +280,7 @@ export function AttachmentPreviewModal({
   onSelectGroup,
   onClose,
   onSaveAs,
+  onDelete,
   onMarkdownClick,
   onNotify,
 }: AttachmentPreviewModalProps): JSX.Element {
@@ -284,6 +289,7 @@ export function AttachmentPreviewModal({
   const [selectedBlobId, setSelectedBlobId] = useState<string>('');
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>('rendered');
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [history, setHistory] = useState<AttachmentGroup[]>([]);
   const [state, setState] = useState<PreviewState>({
     loading: false,
@@ -293,6 +299,7 @@ export function AttachmentPreviewModal({
   useEffect(() => {
     if (!group) {
       setSelectedBlobId('');
+      setExpanded(false);
       setHistory([]);
       return;
     }
@@ -300,8 +307,11 @@ export function AttachmentPreviewModal({
       initialBlobId && group.revisions.some((r) => r.blob_id === initialBlobId)
         ? initialBlobId
         : group.latest.blob_id;
+    const targetRef =
+      group.revisions.find((r) => r.blob_id === preferred) ?? group.latest;
     setSelectedBlobId(preferred);
     setViewMode('rendered');
+    setExpanded(classifyPreviewKind(targetRef) === 'video');
     setCopied(false);
   }, [group, initialBlobId]);
 
@@ -341,8 +351,14 @@ export function AttachmentPreviewModal({
   useEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
-    if (group && !dlg.open) dlg.showModal();
-    else if (!group && dlg.open) dlg.close();
+    if (group && !dlg.open) {
+      pauseAllMedia();
+      dlg.showModal();
+      dlg.focus({ preventScroll: true });
+    } else if (!group && dlg.open) {
+      pauseAllMedia();
+      dlg.close();
+    }
   }, [group]);
 
   useEffect(() => {
@@ -520,7 +536,8 @@ export function AttachmentPreviewModal({
   return (
     <dialog
       ref={dialogRef}
-      class={`kit-modal-dialog tabby-preview-dialog${isInteractiveHtml ? ' is-wide' : ''}`}
+      tabIndex={-1}
+      class={`kit-modal-dialog tabby-preview-dialog${expanded ? ' is-expanded' : isInteractiveHtml ? ' is-wide' : ''}`}
       closedby="any"
       onCancel={(e) => {
         e.preventDefault();
@@ -612,6 +629,28 @@ export function AttachmentPreviewModal({
               >
                 <IconDownload size={13} />
                 <span>Save as...</span>
+              </button>
+
+              {onDelete && (
+                <button
+                  type="button"
+                  class="kit-btn kit-btn-ghost kit-btn-icon tabby-media-delete-btn"
+                  aria-label={`Delete ${activeRef.file_name}`}
+                  data-kit-tooltip="Delete attachment"
+                  onClick={() => onDelete(group)}
+                >
+                  <IconTrash size={14} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                class="kit-btn kit-btn-ghost kit-btn-icon"
+                aria-label={expanded ? 'Restore preview size' : 'Expand preview'}
+                data-kit-tooltip={expanded ? 'Restore size' : 'Expand'}
+                onClick={() => setExpanded((v) => !v)}
+              >
+                {expanded ? <IconShrink size={15} /> : <IconExpand size={15} />}
               </button>
 
               <button
@@ -746,15 +785,23 @@ export function AttachmentPreviewModal({
                 <video
                   class="tabby-preview-video"
                   controls
+                  autoPlay
+                  controlsList="nofullscreen"
                   playsInline
                   src={state.blobUrl}
+                  onPlay={(e) => pauseAllMedia(e.currentTarget)}
                 />
               </div>
             )}
 
             {!state.loading && !state.error && state.resolvedKind === 'audio' && state.blobUrl && (
               <div class="tabby-preview-media-wrap">
-                <audio class="tabby-preview-audio" controls src={state.blobUrl} />
+                <audio
+                  class="tabby-preview-audio"
+                  controls
+                  src={state.blobUrl}
+                  onPlay={(e) => pauseAllMedia(e.currentTarget)}
+                />
               </div>
             )}
 

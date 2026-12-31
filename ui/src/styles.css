@@ -1671,9 +1671,11 @@
   flex-direction: column;
   gap: 10px;
   padding: 10px;
+  overflow-x: hidden;
   overflow-y: auto;
   flex: 1 1 auto;
   min-height: 120px;
+  min-width: 0;
 }
 
 .tabby-col-body-actions {
@@ -1726,6 +1728,8 @@
   flex-direction: column;
   gap: 8px;
   padding: 11px 12px;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 12px;
   border: 1px solid var(--ui-border-subtle);
   background-color: var(--ui-card-bg);
@@ -1775,14 +1779,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .tabby-card-id-group,
 .tabby-card-indicators {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .tabby-card-check {
@@ -3093,12 +3101,66 @@ span.tabby-chip-tag {
 .tabby-media-img-btn { display: block; }
 
 .tabby-media-img,
-.tabby-media-video {
+.tabby-media-video-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 170px;
+  padding: 0;
+  border: 0;
+  background-color: #0b0e14;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.tabby-media-video-poster {
   display: block;
   width: 100%;
-  max-height: 240px;
-  object-fit: contain;
-  background-color: var(--ui-bg);
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.tabby-media-play-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background-color: rgba(24, 26, 32, 0.78);
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.tabby-media-video-btn:hover .tabby-media-play-badge,
+.tabby-media-video-btn:focus-visible .tabby-media-play-badge {
+  transform: scale(1.08);
+  background-color: var(--ui-accent);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.tabby-media-duration {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: rgba(24, 26, 32, 0.82);
+  color: #ffffff;
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.tabby-media-delete-btn:hover {
+  color: var(--ui-danger-fg);
 }
 
 .tabby-media-caption {
@@ -3114,6 +3176,7 @@ span.tabby-chip-tag {
 
 .tabby-media-caption span:nth-child(2) {
   flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3123,6 +3186,8 @@ span.tabby-chip-tag {
   font-family: var(--ui-font-mono);
   font-size: 11px;
   color: var(--ui-text-muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 /* Lightbox */
@@ -4336,6 +4401,13 @@ dialog.tabby-preview-dialog.is-wide {
   max-height: 92vh;
 }
 
+dialog.tabby-preview-dialog.is-expanded {
+  width: 98vw;
+  max-width: 98vw;
+  height: 96vh;
+  max-height: 96vh;
+}
+
 .tabby-preview-shell {
   width: 100%;
   height: 100%;
@@ -4461,8 +4533,9 @@ dialog.tabby-preview-dialog.is-wide {
 .tabby-preview-img,
 .tabby-preview-video {
   display: block;
+  width: 100%;
   max-width: 100%;
-  max-height: 68vh;
+  max-height: calc(96vh - 96px);
   border-radius: 10px;
   object-fit: contain;
 }
@@ -4541,6 +4614,16 @@ button.tabby-dep-badge:hover {
   background-color: var(--ui-warning-bg);
   border-color: var(--ui-warning-border);
   color: var(--ui-warning-fg);
+}
+
+.tabby-dep-icon-done {
+  color: var(--ui-success-fg);
+  flex: 0 0 auto;
+}
+
+.tabby-dep-icon-blocked {
+  color: var(--ui-warning-fg);
+  flex: 0 0 auto;
 }
 
 .tabby-dep-picker {
@@ -5118,4 +5201,631 @@ body.tabby-inline-mode {
   .tabby-inline-send {
     width: 100%;
   }
+}
+
+/* =========================================================================
+ * Paired Cards, Standing Roles, and Side Pane (aux_pane)
+ * ========================================================================= */
+
+.tabby-paired-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: var(--ui-warning-bg);
+  border: 1px solid var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.tabby-paired-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.tabby-paired-filter-btn:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-text);
+}
+
+.tabby-paired-filter-btn.is-active {
+  background-color: var(--ui-warning-bg);
+  border-color: var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-paired-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabby-paired-toggle.is-paired {
+  background-color: var(--ui-warning-bg);
+  border-color: var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface));
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, transparent);
+  color: var(--ui-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tabby-settings-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  cursor: pointer;
+}
+
+.tabby-settings-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tabby-role-template-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+}
+
+.tabby-role-template-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.tabby-role-template-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tabby-role-template-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-card-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tabby-role-template-chip:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.tabby-role-starter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+}
+
+.tabby-role-starter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-card-bg);
+}
+
+.tabby-role-starter-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.tabby-role-starter-brief {
+  margin: 0 0 auto;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ui-text-secondary);
+}
+
+/* Side-Pane Companion (aux_pane, Cat-Verse Kit 4-zone layout) */
+.tabby-sidepane {
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+}
+
+.tabby-sp-header {
+  flex: 0 0 auto;
+  min-height: 46px;
+}
+
+.tabby-sp-brand {
+  gap: 8px;
+}
+
+.tabby-sp-wordmark {
+  display: block;
+  height: 26px;
+  width: auto;
+  object-fit: contain;
+  user-select: none;
+  flex: 0 0 auto;
+}
+
+.tabby-sp-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: var(--ui-font-mono);
+  color: var(--ui-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabby-sp-actions {
+  gap: 4px;
+}
+
+.tabby-sp-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-bg);
+}
+
+.tabby-sp-mode-btn {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabby-sp-mode-btn.is-active {
+  background-color: var(--ui-card-bg);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.tabby-sp-zone2 {
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.tabby-sp-filter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.tabby-sp-search {
+  flex: 1 1 140px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-card-bg);
+  color: var(--ui-text-muted);
+}
+
+.tabby-sp-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.tabby-sp-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-card-bg));
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 25%, transparent);
+}
+
+.tabby-sp-selection-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ui-accent);
+}
+
+.tabby-xs-btn {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.tabby-sp-body {
+  padding: 12px;
+  overflow-x: hidden;
+}
+
+.tabby-sp-lanes,
+.tabby-sp-detail,
+.tabby-sp-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tabby-sp-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tabby-sp-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.tabby-sp-lane-head:hover {
+  color: var(--ui-text);
+}
+
+.tabby-sp-lane-chevron {
+  display: inline-block;
+  font-size: 11px;
+  transition: transform 120ms ease;
+}
+
+.tabby-sp-lane-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.tabby-sp-lane-title {
+  flex: 0 0 auto;
+}
+
+.tabby-sp-lane-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border-subtle);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-muted);
+}
+
+.tabby-sp-lane-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tabby-sp-lane-empty {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--ui-border-subtle);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.tabby-sp-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-card-bg);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.tabby-sp-row:hover {
+  border-color: var(--ui-ring);
+}
+
+.tabby-sp-row.is-checked {
+  border-color: var(--ui-accent);
+  background-color: color-mix(in srgb, var(--ui-accent) 6%, var(--ui-card-bg));
+}
+
+.tabby-sp-row-check {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 2px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.tabby-sp-row-check input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ui-accent);
+  cursor: pointer;
+}
+
+.tabby-sp-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabby-sp-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.tabby-sp-card-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tabby-sp-col-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.tabby-sp-card-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-text);
+  line-height: 1.35;
+}
+
+.tabby-sp-card-sub,
+.tabby-sp-ws {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ui-text-muted);
+}
+
+.tabby-sp-detail-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tabby-sp-detail-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.tabby-sp-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ui-text);
+  line-height: 1.35;
+}
+
+.tabby-sp-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.tabby-sp-review-bar,
+.tabby-sp-reject-actions,
+.tabby-sp-role-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tabby-sp-reject-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+}
+
+.tabby-sp-markdown {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-card-bg);
+  font-size: 12.5px;
+}
+
+.tabby-sp-muted {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-secondary);
+}
+
+.tabby-sp-prompt-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.tabby-sp-role-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-card-bg);
+}
+
+.tabby-sp-role-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tabby-sp-role-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.tabby-sp-role-brief {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ui-text-secondary);
+  white-space: pre-wrap;
+}
+
+.tabby-sp-empty {
+  padding: 16px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* Zone 4: Permanent Cat-Verse Host AI Agent Dock */
+.tabby-sp-dock-wrap {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.tabby-sp-attached-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--ui-warning-border);
+  background-color: var(--ui-warning-bg);
+  color: var(--ui-warning-fg);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tabby-sp-attached-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabby-sp-dock {
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.tabby-sp-dock-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  font-size: 12.5px;
+}
+
+.tabby-sp-dock-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 13px;
 }
