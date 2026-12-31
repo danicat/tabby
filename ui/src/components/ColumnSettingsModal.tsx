@@ -195,11 +195,11 @@ export function ColumnSettingsModal({
     const parsedHardMin = hardTimeoutMin.trim() ? Number(hardTimeoutMin) : 0;
     if (isAuto) {
       if (idleTimeoutMin.trim() && (!Number.isFinite(parsedIdleMin) || parsedIdleMin < 1)) {
-        onNotify('warning', 'Idle timeout must be at least 1 minute (or leave blank for default 10m).');
+        onNotify('warning', 'Idle timeout must be at least 1 minute (or leave blank for default 20m).');
         return;
       }
       if (hardTimeoutMin.trim() && (!Number.isFinite(parsedHardMin) || parsedHardMin < 1)) {
-        onNotify('warning', 'Max timeout must be at least 1 minute (or leave blank for default 20m).');
+        onNotify('warning', 'Max timeout must be at least 1 minute (or leave blank for default 60m).');
         return;
       }
       if (parsedIdleMin > 0 && parsedHardMin > 0 && parsedHardMin < parsedIdleMin) {
@@ -458,7 +458,7 @@ export function ColumnSettingsModal({
                     min={1}
                     max={480}
                     class="kit-input"
-                    placeholder="10"
+                    placeholder="20"
                     value={idleTimeoutMin}
                     disabled={saving}
                     onInput={(e) => setIdleTimeoutMin((e.target as HTMLInputElement).value)}
@@ -472,7 +472,7 @@ export function ColumnSettingsModal({
                     min={1}
                     max={720}
                     class="kit-input"
-                    placeholder="20"
+                    placeholder="60"
                     value={hardTimeoutMin}
                     disabled={saving}
                     onInput={(e) => setHardTimeoutMin((e.target as HTMLInputElement).value)}

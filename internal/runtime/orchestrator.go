@@ -28,8 +28,8 @@ import (
 
 const (
 	defaultTickInterval = 10 * time.Second
-	defaultIdleTimeout  = 10 * time.Minute
-	defaultHardTimeout  = 20 * time.Minute
+	defaultIdleTimeout  = 20 * time.Minute
+	defaultHardTimeout  = 60 * time.Minute
 	defaultLeaseTTL     = 25 * time.Minute
 	shutdownTimeout     = 10 * time.Second
 	maxRunEvents        = 300

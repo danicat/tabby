@@ -40,6 +40,13 @@ You can also configure everything directly in the UI:
 2. Click **+ New card** to add a task, pick a local folder or repository, and choose its environment mode (`Folder`, `Git`, or `Worktree`).
 3. Move the card into **Execute** to watch an isolated agent work in **Focus**, inspect its full prompt, live conversation, and logs, and review verified results in **Approval**.
 
+### Built-in Skills
+
+| Skill | Purpose |
+| :--- | :--- |
+| `/tabby-onboarding` | Guided first-time setup for workspace roots, pipeline columns, workflows, tags, and your first card. |
+| `/tabby-retro` | Evidence-backed board retrospective that audits recent Done, Archive, bounced, and escalated cards (including QA showcase gaps, AI-to-UI parity misses, and false gate escalations) and proposes concrete workflow, column, and tag updates for your approval. |
+
 ---
 
 ## How Tabby Works

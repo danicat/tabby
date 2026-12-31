@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	defaultIdleTimeout   = 10 * time.Minute
-	defaultHardTimeout   = 20 * time.Minute
+	defaultIdleTimeout   = 20 * time.Minute
+	defaultHardTimeout   = 60 * time.Minute
 	defaultTeardownGrace = 5 * time.Second
 	maxScannerBytes      = 4 << 20
 )
