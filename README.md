@@ -102,7 +102,7 @@ Tabby renders interactive mini-apps directly inside Antigravity chat so you can 
 | :--- | :--- |
 | `tabby_plan` | Sort cards across `Backlog`, `Ready`, and `Discuss`, add new ideas, and send your sprint plan back in one reply. |
 | `tabby_review` | Review cards waiting on approval or escalation triage and pick `Approve`, `Reject` (with feedback), `Discuss`, or `Hold` per card. |
-| `tabby_releases` | Inspect `Pending`, `In Progress`, and `Released` repositories across your workspaces and queue patch or minor release cards. |
+| `tabby_releases` | Release Control Center with single-project Workbench (live readiness checklist, version picker, and composing cards), multi-project Release Wave tabs, and Portfolio stage steering (`Ship`, `Rework`, `Discuss`, `Hide`). |
 | `tabby_retro` | Audit friction signals from recent cards (bounces, escalations, and missing QA showcases) and choose which workflow updates to apply. |
 
 <p align="center">
@@ -114,12 +114,12 @@ Tabby renders interactive mini-apps directly inside Antigravity chat so you can 
 </p>
 
 <p align="center">
-  <img src="assets/docs/mini-app-releases.png" width="700" alt="tabby_releases inline release snapshot mini-app" />
+  <img src="assets/docs/mini-app-releases.png" width="700" alt="tabby_releases inline Release Control Center mini-app showing Release Wave tabs, composing cards, readiness checklist, and version controls" />
 </p>
 
 ### Enabling or disabling mini-apps
 
-Inline mini-apps are enabled by default. Open **Settings → Inline mini-apps** to turn all mini-apps off at once or toggle individual mini-apps on and off without restarting Tabby.
+Inline mini-apps are enabled by default. Open **Settings → Inline mini-apps** to turn all mini-apps off at once or toggle individual mini-apps on and off without restarting Tabby. You can also hide scratch or archived repositories from `tabby_releases` in **Settings → Hidden release repositories**.
 
 ---
 

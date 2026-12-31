@@ -2,16 +2,16 @@
 
 All notable user-facing changes to Tabby are documented in this file.
 
-## v0.3.0
+## v0.3.0 (2026-12-31)
 
 ### Added
 - **Google Cloud Storage backend:** Added `GCS Backup` (local primary with cloud mirror, manual backup, and restore) and `GCS Remote` (shared remote board) modes configurable in Settings or via CLI flags and environment variables.
-- **Inline chat mini-apps:** Added `tabby_review` (approval and escalation decisions), `tabby_releases` (release snapshots across discovered Git workspaces), and `tabby_retro` (friction signals and retrospective proposals).
-- **Mini-app toggles in Settings:** Added global and per-mini-app switches in **Settings → Inline mini-apps** that take effect immediately without restarting Tabby.
+- **Inline chat mini-apps:** Added `tabby_review` (approval and escalation decisions), `tabby_releases` (Release Control Center with single-project Workbench, multi-project Release Wave tabs, and Portfolio stage steering), and `tabby_retro` (friction signals and retrospective proposals).
+- **Mini-app toggles and hidden release repos in Settings:** Added global and per-mini-app switches in **Settings → Inline mini-apps** (taking effect immediately without restarting Tabby) and **Settings → Hidden release repositories** to exclude scratch or archived repos from `tabby_releases`.
 - **Side Pane v2:** Added `Attachments` tab with inline showcase previews, `Highlights`-only activity tab, `Stop run` button, explicit `Move` action panel, inline comments, and a `Full board` switch.
 - **Built-in skills:** Added `/tabby-pair`, `/tabby-plan`, `/tabby-auto` (with autopilot and `/tabby-auto watch` modes), and `/tabby-retro`.
 - **Per-tag Git gate bypass:** Tags can now be configured to skip Git diff and clean-tree checks for non-code or documentation cards.
-- **Playwright UI smoke suite:** Added end-to-end Playwright coverage for Board, Card Drawer, Side Pane, Inline Planner, and theme contrast in CI.
+- **Playwright UI smoke suite:** Added end-to-end Playwright coverage for Board, Card Drawer, Side Pane, Inline Planner, Release Control Center, and theme contrast in CI.
 
 ### Changed
 - **Escalated QA retries:** Retrying an escalated QA card now routes back to the column's configured `reject_to` stage instead of retrying in place.
