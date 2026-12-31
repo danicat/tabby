@@ -38,6 +38,7 @@ import type {
   PlanPayload,
   QueryCardPayload,
   QueryRunsPayload,
+  ReleasesPayload,
   RetroPayload,
   ReviewPayload,
   SaveMediaPayload,
@@ -173,6 +174,10 @@ export class TabbyClient {
           }
           if (parsed.surface === 'review' && Array.isArray(parsed.cards)) {
             this.callbacks.onInlinePayload?.(parsed as unknown as ReviewPayload);
+            return;
+          }
+          if (parsed.surface === 'releases' && Array.isArray(parsed.pending)) {
+            this.callbacks.onInlinePayload?.(parsed as unknown as ReleasesPayload);
             return;
           }
           if (parsed.board && Array.isArray(parsed.cards)) {

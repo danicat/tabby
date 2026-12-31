@@ -198,7 +198,7 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	wantTools := []string{
-		"open_tabby", "tabby_plan", "tabby_review", "tabby_retro", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
+		"open_tabby", "tabby_plan", "tabby_review", "tabby_retro", "tabby_releases", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
 		"app_sync", "app_fetch_media", "app_upload_media", "app_save_media", "app_list_dirs",
 	}
 	if len(byName) != len(wantTools) {
@@ -232,15 +232,23 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		t.Fatalf("unexpected entrypoints: %+v %+v", ep0, ep1)
 	}
 
-	// Verify tabby_plan is an inline MCP App tool (PlanResourceURI set, zero entrypoints).
-	planMeta := byName["tabby_plan"].Meta
-	planUI, _ := planMeta["ui"].(map[string]any)
-	if planUI["resourceUri"] != tabbymcp.PlanResourceURI {
-		t.Fatalf("tabby_plan resourceUri = %v, want %q", planUI["resourceUri"], tabbymcp.PlanResourceURI)
-	}
-	if planAgy, _ := planMeta[mcpui.AntigravityUIKey].(map[string]any); planAgy != nil {
-		if planEps, _ := planAgy["entrypoints"].([]any); len(planEps) != 0 {
-			t.Fatalf("tabby_plan must not declare entrypoints so it renders inline, got %+v", planEps)
+	// Verify tabby_plan and tabby_releases are inline MCP App tools (dedicated URI, zero entrypoints).
+	for _, tc := range []struct {
+		name string
+		uri  string
+	}{
+		{name: "tabby_plan", uri: tabbymcp.PlanResourceURI},
+		{name: "tabby_releases", uri: tabbymcp.ReleasesResourceURI},
+	} {
+		meta := byName[tc.name].Meta
+		ui, _ := meta["ui"].(map[string]any)
+		if ui["resourceUri"] != tc.uri {
+			t.Fatalf("%s resourceUri = %v, want %q", tc.name, ui["resourceUri"], tc.uri)
+		}
+		if agy, _ := meta[mcpui.AntigravityUIKey].(map[string]any); agy != nil {
+			if eps, _ := agy["entrypoints"].([]any); len(eps) != 0 {
+				t.Fatalf("%s must not declare entrypoints so it renders inline, got %+v", tc.name, eps)
+			}
 		}
 	}
 
@@ -277,12 +285,12 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		}
 	}
 
-	// Verify resources: ui://tabby/app.html + ui://tabby/plan.html + ui://tabby/review.html + ui://tabby/retro.html + tabby://board + template tabby://cards/{card_id}.
+	// Verify resources: ui://tabby/app.html + ui://tabby/plan.html + ui://tabby/review.html + ui://tabby/retro.html + ui://tabby/releases.html + tabby://board + template tabby://cards/{card_id}.
 	resList, err := sess.ListResources(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("ListResources: %v", err)
 	}
-	var foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundBoard bool
+	var foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundReleasesUI, foundBoard bool
 	for _, r := range resList.Resources {
 		switch r.URI {
 		case tabbymcp.AppResourceURI:
@@ -345,12 +353,28 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 			if rm["csp"] != nil {
 				t.Fatalf("expected strict default CSP on retro resource, got %+v", rm["csp"])
 			}
+		case tabbymcp.ReleasesResourceURI:
+			foundReleasesUI = true
+			if r.MIMEType != "text/html;profile=mcp-app" {
+				t.Fatalf("Releases UI resource MIME = %q", r.MIMEType)
+			}
+			rm, _ := r.Meta["ui"].(map[string]any)
+			if rm["prefersBorder"] != false {
+				t.Fatalf("expected releases prefersBorder=false, got %+v", rm)
+			}
+			relAgyMeta, _ := r.Meta[mcpui.AntigravityUIKey].(map[string]any)
+			if relAgyMeta["scrollable"] != false {
+				t.Fatalf("expected releases scrollable=false under %s, got %+v", mcpui.AntigravityUIKey, r.Meta)
+			}
+			if rm["csp"] != nil {
+				t.Fatalf("expected strict default CSP on releases resource, got %+v", rm["csp"])
+			}
 		case "tabby://board":
 			foundBoard = true
 		}
 	}
-	if !foundUI || !foundPlanUI || !foundReviewUI || !foundRetroUI || !foundBoard {
-		t.Fatalf("missing resources: foundUI=%v foundPlanUI=%v foundReviewUI=%v foundRetroUI=%v foundBoard=%v", foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundBoard)
+	if !foundUI || !foundPlanUI || !foundReviewUI || !foundRetroUI || !foundReleasesUI || !foundBoard {
+		t.Fatalf("missing resources: foundUI=%v foundPlanUI=%v foundReviewUI=%v foundRetroUI=%v foundReleasesUI=%v foundBoard=%v", foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundReleasesUI, foundBoard)
 	}
 
 	tplList, err := sess.ListResourceTemplates(t.Context(), nil)

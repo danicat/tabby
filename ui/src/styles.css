@@ -5155,6 +5155,170 @@ body.tabby-inline-mode {
   background-color: color-mix(in srgb, var(--ui-accent) 6%, var(--ui-card-bg));
 }
 
+.tabby-inline-row.is-hold {
+  border-color: var(--ui-border);
+  background-color: color-mix(in srgb, var(--ui-surface) 75%, var(--ui-card-bg));
+  opacity: 0.88;
+}
+
+.tabby-rel-heading {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tabby-rel-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border-subtle);
+  font-family: var(--ui-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  flex: 0 0 auto;
+}
+
+.tabby-rel-tag.is-untagged {
+  border-style: dashed;
+  color: var(--ui-text-muted);
+}
+
+.tabby-rel-col-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface));
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 30%, transparent);
+  color: var(--ui-accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.tabby-rel-meta {
+  font-size: 11px;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.tabby-rel-tree {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.tabby-rel-tree.is-clean {
+  background-color: var(--ui-success-bg);
+  border: 1px solid var(--ui-success-border);
+  color: var(--ui-success-fg);
+}
+
+.tabby-rel-tree.is-dirty {
+  background-color: var(--ui-warning-bg);
+  border: 1px solid var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-rel-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tabby-rel-suggest {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-accent);
+}
+
+.tabby-rel-highlight {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ui-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabby-rel-act-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.tabby-rel-act-btn.is-suggested {
+  border-color: var(--ui-accent);
+  color: var(--ui-text);
+}
+
+.tabby-rel-act-btn.is-patch:hover:not(:disabled),
+.tabby-rel-act-btn.is-minor:hover:not(:disabled),
+.tabby-rel-act-btn.is-patch.is-selected,
+.tabby-rel-act-btn.is-minor.is-selected {
+  background-color: var(--ui-success-bg);
+  border-color: var(--ui-success-border);
+  color: var(--ui-success-fg);
+}
+
+.tabby-rel-act-btn.is-discuss:hover:not(:disabled),
+.tabby-rel-act-btn.is-discuss.is-selected {
+  background-color: var(--ui-warning-bg);
+  border-color: var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-rel-act-btn.is-hold:hover:not(:disabled),
+.tabby-rel-act-btn.is-hold.is-selected {
+  background-color: var(--ui-surface-subtle);
+  border-color: var(--ui-text-muted);
+  color: var(--ui-text);
+}
+
+.tabby-rel-chosen {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.tabby-rel-chosen.is-patch,
+.tabby-rel-chosen.is-minor {
+  background-color: var(--ui-success-bg);
+  border: 1px solid var(--ui-success-border);
+  color: var(--ui-success-fg);
+}
+
+.tabby-rel-chosen.is-discuss {
+  background-color: var(--ui-warning-bg);
+  border: 1px solid var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-rel-chosen.is-hold {
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text-secondary);
+}
+
 .tabby-inline-row-top {
   display: flex;
   align-items: center;

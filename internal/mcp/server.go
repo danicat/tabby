@@ -44,6 +44,7 @@ type Server struct {
 	inlinePlanMeta     sdkmcp.Meta
 	inlineReviewMeta   sdkmcp.Meta
 	inlineRetroMeta    sdkmcp.Meta
+	inlineReleasesMeta sdkmcp.Meta
 
 	subMu sync.Mutex
 	subs  map[*sdkmcp.ServerSession]map[string]struct{}
@@ -57,8 +58,8 @@ type Server struct {
 // New constructs a single-board Tabby MCP server with core model-visible tools,
 // dynamically toggled inline mini-app tools, 5 app-only transport tools,
 // 2 subscribable core resources, 0 prompts, and the ui://tabby/app.html,
-// ui://tabby/plan.html, ui://tabby/review.html, and ui://tabby/retro.html
-// MCP App resources.
+// ui://tabby/plan.html, ui://tabby/review.html, ui://tabby/retro.html, and
+// ui://tabby/releases.html MCP App resources.
 func New(cfg Config) (*Server, error) {
 	if cfg.Repo == nil {
 		return nil, errors.New("mcp server requires a non-nil repository")
@@ -188,10 +189,22 @@ func (s *Server) registerUIResource() error {
 	); err != nil {
 		return err
 	}
-	return mcpui.AddUIResourceFunc(
+	if err := mcpui.AddUIResourceFunc(
 		s.srv,
 		RetroResourceURI,
 		"Tabby Retrospective",
+		s.loadAppHTML,
+		mcpui.ResourceMetaOptions{
+			PrefersBorder: new(false),
+			Scrollable:    new(false),
+		},
+	); err != nil {
+		return err
+	}
+	return mcpui.AddUIResourceFunc(
+		s.srv,
+		ReleasesResourceURI,
+		"Tabby Releases",
 		s.loadAppHTML,
 		mcpui.ResourceMetaOptions{
 			PrefersBorder: new(false),
@@ -253,6 +266,14 @@ func (s *Server) registerTools() error {
 		return fmt.Errorf("build tabby_retro metadata: %w", err)
 	}
 	s.inlineRetroMeta = inlineRetroMeta
+	inlineReleasesMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
+		ResourceURI: ReleasesResourceURI,
+		Visibility:  []string{"model", "app"},
+	})
+	if err != nil {
+		return fmt.Errorf("build tabby_releases metadata: %w", err)
+	}
+	s.inlineReleasesMeta = inlineReleasesMeta
 	modelAppMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
 		Visibility: []string{"model", "app"},
 	})
@@ -386,6 +407,13 @@ func (s *Server) addMiniAppToolLocked(id string) {
 			Description: "Render a compact 2-tab inline retrospective mini-app (Signals and Proposals) directly in chat with Go-computed board friction signals (bounces, escalations/timeouts, zero-media QA passes) and one-click Apply, Discuss, or Skip proposal decisions.",
 			Meta:        s.inlineRetroMeta,
 		}, s.handleRetro)
+	case domain.MiniAppReleases:
+		sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+			Name:        domain.MiniAppReleases,
+			Title:       "Tabby Releases",
+			Description: "Render a compact 3-tab inline release snapshot (Pending, In Progress, Released) directly in chat across discovered Git workspaces and active release cards so the user can queue patch or minor version bumps, hold repos, or flag releases to discuss.",
+			Meta:        s.inlineReleasesMeta,
+		}, s.handleReleases)
 	}
 }
 

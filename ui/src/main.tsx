@@ -32,6 +32,7 @@ import { Header } from './components/Header';
 import { InlinePlanner } from './components/InlinePlanner';
 import { InlineReview } from './components/InlineReview';
 import { InlineRetro } from './components/InlineRetro';
+import { InlineReleases } from './components/InlineReleases';
 import { PromptsView } from './components/PromptsView';
 import { SettingsModal } from './components/SettingsModal';
 import { SidePaneView } from './components/SidePaneView';
@@ -158,6 +159,14 @@ function AppRoot(): JSX.Element {
       return (
         <main class="tabby-inline-shell">
           <InlineReview key={reviewKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />
+        </main>
+      );
+    }
+    if (tabby.inlinePayload.surface === 'releases') {
+      const relKey = `${tabby.inlinePayload.revision}:${tabby.inlinePayload.pending.length}:${tabby.inlinePayload.in_progress.length}:${tabby.inlinePayload.released.length}`;
+      return (
+        <main class="tabby-inline-shell">
+          <InlineReleases key={relKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />
         </main>
       );
     }

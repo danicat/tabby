@@ -347,7 +347,45 @@ export interface RetroPayload {
   revision: number;
 }
 
-export type InlinePayload = PlanPayload | ReviewPayload | RetroPayload;
+export type ReleaseTab = 'pending' | 'in_progress' | 'released';
+export type PendingReleaseAction = 'patch' | 'minor' | 'discuss' | 'hold';
+
+export interface ReleaseRepo {
+  name: string;
+  path: string;
+  latest_tag?: string;
+  released_at?: string;
+  ahead_count: number;
+  suggested_bump?: 'patch' | 'minor' | '';
+  suggested_version?: string;
+  dirty_count: number;
+  highlights?: string[];
+  untagged?: boolean;
+}
+
+export interface InProgressRelease {
+  card_id: string;
+  title: string;
+  workspace_name?: string;
+  workspace_path?: string;
+  target_version?: string;
+  column_id: string;
+  column_label: string;
+  blocked_by?: string[];
+}
+
+export interface ReleasesPayload {
+  surface: 'releases';
+  title: string;
+  prompt?: string;
+  settings: Settings;
+  pending: ReleaseRepo[];
+  in_progress: InProgressRelease[];
+  released: ReleaseRepo[];
+  revision: number;
+}
+
+export type InlinePayload = PlanPayload | ReviewPayload | RetroPayload | ReleasesPayload;
 export interface AppSyncPayload {
   changed: boolean;
   settings_changed: boolean;

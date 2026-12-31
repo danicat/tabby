@@ -16,6 +16,7 @@ const (
 	PlanResourceURI     = "ui://tabby/plan.html"
 	ReviewResourceURI   = "ui://tabby/review.html"
 	RetroResourceURI    = "ui://tabby/retro.html"
+	ReleasesResourceURI = "ui://tabby/releases.html"
 	defaultMediaChunk   = 524288  // 512 KiB
 	maxMediaChunkBytes  = 1048576 // 1 MiB
 	maxUploadChunkBytes = 524288  // 512 KiB
@@ -193,6 +194,49 @@ type RetroOutput struct {
 	Signals   []RetroSignal    `json:"signals"`
 	Proposals []RetroProposal  `json:"proposals"`
 	Revision  uint64           `json:"revision"`
+}
+
+type ReleasesInput struct {
+	Title           string   `json:"title,omitempty" jsonschema:"Optional heading for the inline releases card (defaults to Releases)."`
+	Prompt          string   `json:"prompt,omitempty" jsonschema:"Optional one-sentence guidance shown above the tabs."`
+	Workspaces      []string `json:"workspaces,omitempty" jsonschema:"Optional workspace names or paths to include (defaults to all discovered Git workspaces)."`
+	Query           string   `json:"query,omitempty" jsonschema:"Optional case-insensitive text search across workspace names, tags, commit highlights, and release cards."`
+	IncludeUntagged bool     `json:"include_untagged,omitempty" jsonschema:"Include Git repositories with no version tags yet in Pending (default false)."`
+}
+
+type ReleaseRepo struct {
+	Name             string   `json:"name"`
+	Path             string   `json:"path"`
+	LatestTag        string   `json:"latest_tag,omitempty"`
+	ReleasedAt       string   `json:"released_at,omitempty"`
+	AheadCount       int      `json:"ahead_count"`
+	SuggestedBump    string   `json:"suggested_bump,omitempty"`
+	SuggestedVersion string   `json:"suggested_version,omitempty"`
+	DirtyCount       int      `json:"dirty_count"`
+	Highlights       []string `json:"highlights,omitempty"`
+	Untagged         bool     `json:"untagged,omitempty"`
+}
+
+type InProgressRelease struct {
+	CardID        string   `json:"card_id"`
+	Title         string   `json:"title"`
+	WorkspaceName string   `json:"workspace_name,omitempty"`
+	WorkspacePath string   `json:"workspace_path,omitempty"`
+	TargetVersion string   `json:"target_version,omitempty"`
+	ColumnID      string   `json:"column_id"`
+	ColumnLabel   string   `json:"column_label"`
+	BlockedBy     []string `json:"blocked_by,omitempty"`
+}
+
+type ReleasesOutput struct {
+	Surface    string              `json:"surface"`
+	Title      string              `json:"title"`
+	Prompt     string              `json:"prompt,omitempty"`
+	Settings   domain.Settings     `json:"settings"`
+	Pending    []ReleaseRepo       `json:"pending"`
+	InProgress []InProgressRelease `json:"in_progress"`
+	Released   []ReleaseRepo       `json:"released"`
+	Revision   uint64              `json:"revision"`
 }
 
 type QueryInput struct {

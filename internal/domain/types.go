@@ -118,9 +118,10 @@ func (e *InvalidEnvModeError) Error() string {
 
 // MiniAppID constants identify registered Tabby inline chat mini-apps.
 const (
-	MiniAppPlan   = "tabby_plan"
-	MiniAppReview = "tabby_review"
-	MiniAppRetro  = "tabby_retro"
+	MiniAppPlan     = "tabby_plan"
+	MiniAppReview   = "tabby_review"
+	MiniAppRetro    = "tabby_retro"
+	MiniAppReleases = "tabby_releases"
 )
 
 // MiniAppDef describes a registered Tabby inline chat mini-app.
@@ -147,6 +148,11 @@ func RegisteredMiniApps() []MiniAppDef {
 			ID:          MiniAppRetro,
 			Label:       "Retrospective",
 			Description: "Review friction signals and apply, discuss, or skip retro proposals directly in chat.",
+		},
+		{
+			ID:          MiniAppReleases,
+			Label:       "Releases",
+			Description: "Inspect Pending, In Progress, and Released Git snapshots and queue version bumps in chat.",
 		},
 	}
 }

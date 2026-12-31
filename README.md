@@ -77,19 +77,20 @@ Tabby stores your personal board, cards, workflows, tags, and attachments inside
 
 ### MCP Tools
 
-Everything available in the UI is also exposed to your Antigravity chat agent through seven tools and two subscribable resources (`tabby://board` and `tabby://cards/{card_id}`):
+Everything available in the UI is also exposed to your Antigravity chat agent through eight tools and two subscribable resources (`tabby://board` and `tabby://cards/{card_id}`):
 
 | Tool | Purpose |
 | :--- | :--- |
 | `open_tabby` | Open the Tabby board UI and return columns, cards, workspaces, workflows, tags, attention items, and active runs. |
 | `tabby_plan` | Render a compact 3-tab inline planner (`Backlog`, `Ready`, `Discuss`) directly in chat so you can move cards between tabs, add new ideas to discuss, and send your plan back to the agent. |
 | `tabby_review` | Render a compact inline review card directly in chat for cards waiting on human approval or escalation triage so you can pick `Approve`, `Reject` (with reason), `Discuss`, or `Hold` per card and send all decisions in one reply. |
+| `tabby_releases` | Render a compact 3-tab inline release snapshot (`Pending`, `In Progress`, `Released`) across discovered Git workspaces and active release cards so you can queue version bumps or flag releases to discuss. |
 | `tabby_query` | Read filtered or paged board state, a full card with event history, or live run prompts, conversations, and logs. |
 | `tabby_card` | Create, update, move, reorder, delete, clear completed columns, cancel an active run, or retry a card. |
 | `tabby_note` | Add plain-English comments or streaming file attachments from disk (up to 5 MiB for inline base64). |
 | `tabby_config` | Read or update theme, Prompts tab visibility, inline mini-app toggles (`mini_apps`), default model, workspace roots, board lock state, columns (create, reorder, replace), workflows, tags, reusable prompts, and backend health. |
 
-Inline chat mini-apps (`tabby_plan` and upcoming inline mini-apps) are enabled by default out of the box. You can disable all inline mini-apps or toggle individual ones in **Settings → Inline mini-apps** or via `tabby_config` (`mini_apps`). Disabling a mini-app unregisters its MCP tool immediately and notifies connected clients (`tools/list_changed`) so your agent routes cleanly to plain chat or an external canvas with zero tool conflicts; re-enabling restores the tool without restarting Tabby.
+Inline chat mini-apps (`tabby_plan`, `tabby_review`, and `tabby_releases`) are enabled by default out of the box. You can disable all inline mini-apps or toggle individual ones in **Settings → Inline mini-apps** or via `tabby_config` (`mini_apps`). Disabling a mini-app unregisters its MCP tool immediately and notifies connected clients (`tools/list_changed`) so your agent routes cleanly to plain chat or an external canvas with zero tool conflicts; re-enabling restores the tool without restarting Tabby.
 
 ---
 
