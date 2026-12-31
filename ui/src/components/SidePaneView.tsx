@@ -15,7 +15,7 @@
  */
 
 import type { JSX } from 'preact';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import wordmarkUrl from '../assets/wordmark.png';
 import {
   IconArrowRight,
@@ -33,7 +33,13 @@ import {
 } from '../icons';
 import { renderMarkdown } from '../markdown';
 import type { TabbyClient } from '../mcp';
-import { getCardRunState, getRecentSidePaneComments } from '../sidePaneHelpers';
+import {
+  getCardRunState,
+  getSidePaneHighlights,
+  orderSidePaneAttachments,
+  resolveDefaultSidePaneTab,
+  type SidePaneDetailTab,
+} from '../sidePaneHelpers';
 import { buildTagMap, renderTagPill } from '../tags';
 import {
   workspaceBasename,
@@ -42,13 +48,21 @@ import {
   type Card,
   type CardSummary,
   type Column,
+  type Event as TabbyEvent,
   type LiveRun,
+  type MediaRef,
   type PromptDef,
   type TagDef,
 } from '../types';
 import { formatTimestamp } from './drawer/ActivityFeed';
+import {
+  AttachmentsSection,
+  formatBytes,
+  groupCardAttachments,
+  type PreviewRequest,
+} from './drawer/AttachmentsSection';
 import { FilterCombobox } from './FilterCombobox';
-import { createMarkdownClickHandler, ImageLightbox } from './markdownInteraction';
+import { createMarkdownClickHandler } from './markdownInteraction';
 import { PromptEditorForm } from './PromptEditorForm';
 import { PROMPTS_HINT } from './PromptsView';
 
@@ -180,6 +194,44 @@ function buildSendRequestPayload(
   return lines.join('\n');
 }
 
+function formatHighlightActor(ev: TabbyEvent): string {
+  if (ev.author === 'human') return 'You';
+  if (
+    ev.run_uri ||
+    ev.fact_strip ||
+    ev.kind === 'completed' ||
+    ev.kind === 'rejected' ||
+    ev.kind === 'escalated' ||
+    ev.kind === 'bounced' ||
+    ev.kind === 'failed' ||
+    ev.kind === 'env_error'
+  ) {
+    return 'Auto runner';
+  }
+  return 'Paired agent';
+}
+
+function getHighlightBadge(kind: string): { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' } | null {
+  switch (kind) {
+    case 'completed':
+      return { label: 'Passed', tone: 'success' };
+    case 'rejected':
+      return { label: 'Rejected', tone: 'danger' };
+    case 'bounced':
+      return { label: 'Bounced', tone: 'warning' };
+    case 'escalated':
+      return { label: 'Escalated', tone: 'warning' };
+    case 'failed':
+      return { label: 'Failed', tone: 'danger' };
+    case 'env_error':
+      return { label: 'Blocked', tone: 'danger' };
+    case 'moved':
+      return { label: 'Moved', tone: 'neutral' };
+    default:
+      return null;
+  }
+}
+
 export function SidePaneView({
   client,
   board,
@@ -226,11 +278,14 @@ export function SidePaneView({
   const [attachedLabel, setAttachedLabel] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  // Detail quick-move, reject, and inline comment composer state.
+  // Detail quick-move, reject, tab, preview, and inline comment composer state.
   const [moveOpen, setMoveOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [commentDraft, setCommentDraft] = useState('');
+  const [detailTab, setDetailTab] = useState<SidePaneDetailTab>('spec');
+  const [previewRequest, setPreviewRequest] = useState<PreviewRequest | null>(null);
+  const tabInitCardIdRef = useRef<string | null>(null);
 
   // Prompts drawer editor state.
   const [promptEditor, setPromptEditor] = useState<'closed' | 'new' | { edit: PromptDef }>('closed');
@@ -247,6 +302,8 @@ export function SidePaneView({
     setRejectOpen(false);
     setRejectReason('');
     setCommentDraft('');
+    setPreviewRequest(null);
+    tabInitCardIdRef.current = null;
   }, [selectedCardId]);
 
   useEffect(() => {
@@ -363,14 +420,48 @@ export function SidePaneView({
     () => (detailCard ? getCardRunState(detailCard, liveRunByCardId) : null),
     [detailCard, liveRunByCardId],
   );
-  const detailComments = useMemo(
-    () => getRecentSidePaneComments(detailCard?.events),
+  const detailHighlights = useMemo(
+    () => getSidePaneHighlights(detailCard?.events),
     [detailCard?.events],
+  );
+  const detailAttachmentGroups = useMemo(
+    () => orderSidePaneAttachments(groupCardAttachments(detailCard)),
+    [detailCard],
   );
   const moveColumns = useMemo(
     () => (detailCard ? board.columns.filter((c) => c.id !== detailCard.column) : []),
     [board.columns, detailCard],
   );
+
+  useEffect(() => {
+    if (!detailCard || tabInitCardIdRef.current === detailCard.id) return;
+    tabInitCardIdRef.current = detailCard.id;
+    setDetailTab(
+      resolveDefaultSidePaneTab({
+        attachmentCount: detailAttachmentGroups.length,
+        highlightCount: detailHighlights.length,
+        needsAttention: attentionIds.has(detailCard.id),
+      }),
+    );
+  }, [detailCard, detailAttachmentGroups.length, detailHighlights.length, attentionIds]);
+
+  const handlePreviewEventMedia = (ref: MediaRef) => {
+    const match = detailAttachmentGroups.find((g) => g.allBlobIds.includes(ref.blob_id));
+    if (match) {
+      setPreviewRequest({ group: match, blobId: ref.blob_id });
+      return;
+    }
+    setPreviewRequest({
+      group: {
+        key: (ref.file_name || ref.blob_id).trim().toLowerCase(),
+        fileName: ref.file_name || ref.blob_id,
+        latest: ref,
+        revisions: [ref],
+        allBlobIds: [ref.blob_id],
+      },
+      blobId: ref.blob_id,
+    });
+  };
 
   useEffect(() => {
     setMoveOpen(false);
@@ -1056,79 +1147,211 @@ export function SidePaneView({
                   </div>
                 )}
 
-                {detailHtml ? (
+                <div class="tabby-sp-tabs" role="tablist" aria-label="Card sections">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tabby-sp-tab-attachments"
+                    aria-selected={detailTab === 'attachments'}
+                    aria-controls="tabby-sp-panel-attachments"
+                    class={`tabby-sp-tab${detailTab === 'attachments' ? ' is-active' : ''}`}
+                    onClick={() => setDetailTab('attachments')}
+                  >
+                    <span>Attachments</span>
+                    {detailAttachmentGroups.length > 0 && (
+                      <span class="tabby-sp-tab-count">{detailAttachmentGroups.length}</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tabby-sp-tab-highlights"
+                    aria-selected={detailTab === 'highlights'}
+                    aria-controls="tabby-sp-panel-highlights"
+                    class={`tabby-sp-tab${detailTab === 'highlights' ? ' is-active' : ''}`}
+                    onClick={() => setDetailTab('highlights')}
+                  >
+                    <span>Highlights</span>
+                    {detailHighlights.length > 0 && (
+                      <span class="tabby-sp-tab-count">{detailHighlights.length}</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tabby-sp-tab-spec"
+                    aria-selected={detailTab === 'spec'}
+                    aria-controls="tabby-sp-panel-spec"
+                    class={`tabby-sp-tab${detailTab === 'spec' ? ' is-active' : ''}`}
+                    onClick={() => setDetailTab('spec')}
+                  >
+                    <span>Spec</span>
+                  </button>
+                </div>
+
+                {detailTab === 'attachments' && detailAttachmentGroups.length === 0 && (
                   <div
-                    class="md tabby-sp-markdown"
-                    onClick={handleMarkdownClick}
-                    // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown
-                    dangerouslySetInnerHTML={{ __html: detailHtml }}
-                  />
-                ) : (
-                  <p class="tabby-sp-muted">No description yet.</p>
+                    id="tabby-sp-panel-attachments"
+                    role="tabpanel"
+                    aria-labelledby="tabby-sp-tab-attachments"
+                    class="tabby-sp-tab-panel"
+                  >
+                    <p class="tabby-sp-muted">No attachments yet.</p>
+                  </div>
                 )}
 
-                <section class="tabby-sp-comments" aria-label="Comments">
-                  <h3 class="tabby-sp-section-title">Comments</h3>
-                  <form
-                    class="tabby-sp-comment-form"
-                    onSubmit={(e) => void handlePostComment(e, detailCard.id)}
-                  >
-                    <textarea
-                      class="kit-input tabby-textarea tabby-sp-comment-input"
-                      rows={2}
-                      placeholder="Add a comment... (⌘↵ posts)"
-                      aria-label="Add a comment"
-                      value={commentDraft}
-                      disabled={busyKey !== null}
-                      onInput={(e) => setCommentDraft((e.target as HTMLTextAreaElement).value)}
-                      onKeyDown={(e) => {
-                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                          e.preventDefault();
-                          void handlePostComment(e, detailCard.id);
-                        }
-                      }}
-                    />
-                    <div class="tabby-sp-comment-actions">
-                      <button
-                        type="submit"
-                        class="kit-btn kit-btn-primary tabby-sm-btn"
-                        disabled={!commentDraft.trim() || busyKey !== null}
-                      >
-                        {busyKey === `comment:${detailCard.id}` ? 'Posting...' : 'Post comment'}
-                      </button>
-                    </div>
-                  </form>
+                <div
+                  id={detailAttachmentGroups.length > 0 ? 'tabby-sp-panel-attachments' : undefined}
+                  role={
+                    detailTab === 'attachments' && detailAttachmentGroups.length > 0
+                      ? 'tabpanel'
+                      : undefined
+                  }
+                  aria-labelledby={
+                    detailTab === 'attachments' && detailAttachmentGroups.length > 0
+                      ? 'tabby-sp-tab-attachments'
+                      : undefined
+                  }
+                  class={
+                    detailTab === 'attachments' && detailAttachmentGroups.length > 0
+                      ? 'tabby-sp-tab-panel'
+                      : undefined
+                  }
+                >
+                  <AttachmentsSection
+                    client={client}
+                    cardId={detailCard.id}
+                    groups={detailAttachmentGroups}
+                    previewRequest={previewRequest}
+                    onPreviewChange={setPreviewRequest}
+                    lightboxUrl={lightboxUrl}
+                    onLightboxChange={setLightboxUrl}
+                    onMarkdownClick={handleMarkdownClick}
+                    onNotify={onNotify}
+                    compact
+                    hideTitle
+                    hideGallery={detailTab !== 'attachments'}
+                  />
+                </div>
 
-                  {detailComments.length > 0 && (
-                    <ol class="tabby-sp-comment-list">
-                      {detailComments.map((ev) => (
-                        <li key={ev.id} class="tabby-sp-comment-item">
-                          <div class="tabby-sp-comment-head">
-                            <span class="tabby-sp-comment-actor">
-                              {ev.author === 'human' ? 'You' : 'Agent'}
-                            </span>
-                            {ev.kind !== 'commented' && (
-                              <span class="tabby-sp-comment-kind">
-                                {ev.kind.replaceAll('_', ' ')}
-                              </span>
-                            )}
-                            <span class="tabby-sp-comment-time">
-                              {formatTimestamp(ev.timestamp)}
-                            </span>
-                          </div>
-                          {ev.body && (
-                            <div
-                              class="md tabby-sp-comment-body"
-                              onClick={handleMarkdownClick}
-                              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown
-                              dangerouslySetInnerHTML={{ __html: renderMarkdown(ev.body) }}
-                            />
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </section>
+                {detailTab === 'highlights' && (
+                  <div
+                    id="tabby-sp-panel-highlights"
+                    role="tabpanel"
+                    aria-labelledby="tabby-sp-tab-highlights"
+                    class="tabby-sp-tab-panel tabby-sp-highlights"
+                  >
+                    <form
+                      class="tabby-sp-comment-form"
+                      onSubmit={(e) => void handlePostComment(e, detailCard.id)}
+                    >
+                      <textarea
+                        class="kit-input tabby-textarea tabby-sp-comment-input"
+                        rows={2}
+                        placeholder="Add a comment... (⌘↵ posts)"
+                        aria-label="Add a comment"
+                        value={commentDraft}
+                        disabled={busyKey !== null}
+                        onInput={(e) => setCommentDraft((e.target as HTMLTextAreaElement).value)}
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            void handlePostComment(e, detailCard.id);
+                          }
+                        }}
+                      />
+                      <div class="tabby-sp-comment-actions">
+                        <button
+                          type="submit"
+                          class="kit-btn kit-btn-primary tabby-sm-btn"
+                          disabled={!commentDraft.trim() || busyKey !== null}
+                        >
+                          {busyKey === `comment:${detailCard.id}` ? 'Posting...' : 'Post comment'}
+                        </button>
+                      </div>
+                    </form>
+
+                    {detailHighlights.length > 0 ? (
+                      <ol class="tabby-sp-highlight-list" aria-label="Highlights">
+                        {detailHighlights.map((ev) => {
+                          const badge = getHighlightBadge(ev.kind);
+                          return (
+                            <li key={ev.id} class="tabby-sp-highlight-item">
+                              <div class="tabby-sp-highlight-head">
+                                <span class="tabby-sp-highlight-actor">
+                                  {formatHighlightActor(ev)}
+                                </span>
+                                {badge && (
+                                  <span class={`tabby-sp-highlight-badge tone-${badge.tone}`}>
+                                    {badge.label}
+                                  </span>
+                                )}
+                                {ev.from_col && ev.to_col && (
+                                  <span class="tabby-sp-highlight-move">
+                                    {colLabelById.get(ev.from_col) ?? ev.from_col} &rarr;{' '}
+                                    {colLabelById.get(ev.to_col) ?? ev.to_col}
+                                  </span>
+                                )}
+                                <span class="tabby-sp-highlight-time">
+                                  {formatTimestamp(ev.timestamp)}
+                                </span>
+                              </div>
+                              {ev.body && (
+                                <div
+                                  class="md tabby-sp-highlight-body"
+                                  onClick={handleMarkdownClick}
+                                  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown
+                                  dangerouslySetInnerHTML={{ __html: renderMarkdown(ev.body) }}
+                                />
+                              )}
+                              {ev.media && ev.media.length > 0 && (
+                                <div class="tabby-event-media">
+                                  {ev.media.map((m) => (
+                                    <button
+                                      key={m.blob_id}
+                                      type="button"
+                                      class="tabby-event-media-chip"
+                                      data-kit-tooltip={`Preview ${m.file_name}`}
+                                      onClick={() => handlePreviewEventMedia(m)}
+                                    >
+                                      <IconPaperclip size={12} />
+                                      <span>{m.file_name}</span>
+                                      <span class="tabby-media-size">
+                                        {formatBytes(m.size_bytes)}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    ) : (
+                      <p class="tabby-sp-muted">No highlights yet.</p>
+                    )}
+                  </div>
+                )}
+
+                {detailTab === 'spec' && (
+                  <div
+                    id="tabby-sp-panel-spec"
+                    role="tabpanel"
+                    aria-labelledby="tabby-sp-tab-spec"
+                    class="tabby-sp-tab-panel"
+                  >
+                    {detailHtml ? (
+                      <div
+                        class="md tabby-sp-markdown"
+                        onClick={handleMarkdownClick}
+                        // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown
+                        dangerouslySetInnerHTML={{ __html: detailHtml }}
+                      />
+                    ) : (
+                      <p class="tabby-sp-muted">No description yet.</p>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <div class="tabby-sp-empty">Card not found.</div>
@@ -1302,7 +1525,6 @@ export function SidePaneView({
           </footer>
         </div>
       )}
-      <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
     </div>
   );
 }

@@ -128,6 +128,9 @@ test.describe('SidePaneView', () => {
     });
 
     await frame.getByRole('button', { name: /T-101.*Ship automated UI tests/ }).click();
+    // T-101 has an attachment so it defaults to Attachments; switch to Spec to verify Markdown.
+    await expect(frame.getByRole('tab', { name: /Attachments/ })).toHaveAttribute('aria-selected', 'true');
+    await frame.getByRole('tab', { name: 'Spec' }).click();
     const md = frame.locator('.tabby-sp-markdown');
     await expect(md.locator('h2')).toHaveText('Verification Plan');
     await expect(md.locator('strong')).toHaveText('Bold check');
@@ -204,5 +207,110 @@ test.describe('SidePaneView', () => {
     );
     expect(deleteCall).toBeTruthy();
     expect(deleteCall.arguments.prompt_name).toBe('Sprint Triage');
+  });
+
+  test('detail view renders Attachments and Highlights-only activity with zero overflow', async ({ page }) => {
+    const mock = createBoardState();
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b0AAAAASUVORK5CYII=',
+      'base64',
+    );
+    mock.state.mediaBlobs['blob-shot-png'] = { mime: 'image/png', bytes: pngBytes };
+    mock.state.cardDetails['T-101'].media.push({
+      blob_id: 'blob-shot-png',
+      kind: 'image',
+      file_name: 'sidepane-shot.png',
+      mime_type: 'image/png',
+      size_bytes: pngBytes.length,
+    });
+    mock.state.cardDetails['T-101'].events = [
+      {
+        id: 'ev-claimed',
+        card_id: 'T-101',
+        author: 'agent',
+        kind: 'claimed',
+        body: 'Claimed for run',
+        timestamp: '2026-12-31T11:00:00Z',
+      },
+      {
+        id: 'ev-released',
+        card_id: 'T-101',
+        author: 'agent',
+        kind: 'released',
+        timestamp: '2026-12-31T11:05:00Z',
+      },
+      {
+        id: 'ev-updated',
+        card_id: 'T-101',
+        author: 'human',
+        kind: 'updated',
+        body: 'Updated metadata',
+        timestamp: '2026-12-31T11:10:00Z',
+      },
+      {
+        id: 'ev-passed',
+        card_id: 'T-101',
+        author: 'agent',
+        kind: 'completed',
+        body: 'All UI smoke tests passed cleanly.',
+        timestamp: '2026-12-31T11:20:00Z',
+      },
+      {
+        id: 'ev-comment',
+        card_id: 'T-101',
+        author: 'human',
+        kind: 'commented',
+        body: 'Looks calm and readable.',
+        timestamp: '2026-12-31T11:25:00Z',
+      },
+    ];
+
+    const { frame } = await mountTabbyApp(page, server.baseUrl, {
+      initialPayload: mock.buildBootPayload(),
+      onToolCall: mock.handleToolCall,
+    });
+
+    // T-0434 controls remain intact in header and detail view.
+    await expect(frame.getByRole('button', { name: 'Switch to Full board' })).toBeVisible();
+    await frame.getByRole('button', { name: /T-101.*Ship automated UI tests/ }).click();
+
+    await expect(frame.getByRole('button', { name: 'Move', exact: true })).toBeVisible();
+    await expect(frame.getByRole('button', { name: 'Stop run' })).toBeVisible();
+
+    // Attachments tab is selected by default; image sits ahead of compact single-line file row.
+    await expect(frame.getByRole('tab', { name: /Attachments/ })).toHaveAttribute('aria-selected', 'true');
+    const shotImg = frame.locator('.tabby-media-grid.is-compact img[alt="sidepane-shot.png"]');
+    await expect(shotImg).toBeVisible();
+    const compactFileRow = frame.locator('.tabby-media-file-row-compact', { hasText: 'qa-notes.md' });
+    await expect(compactFileRow).toBeVisible();
+
+    // Clicking a file row opens the shared AttachmentPreviewModal.
+    await compactFileRow.locator('.tabby-media-file-row-trigger').click();
+    const previewDialog = frame.locator('dialog.tabby-preview-dialog[open]');
+    await expect(previewDialog).toBeVisible();
+    await expect(previewDialog).toContainText('All smoke checks verified cleanly.');
+    await previewDialog.getByRole('button', { name: 'Close preview' }).click();
+    await expect(previewDialog).toHaveCount(0);
+
+    // Highlights tab shows only high-signal highlights with no Highlights/All toggle or EXECUTION SUMMARY.
+    await frame.getByRole('tab', { name: /Highlights/ }).click();
+    const highlightList = frame.locator('ol.tabby-sp-highlight-list');
+    await expect(highlightList).toContainText('All UI smoke tests passed cleanly.');
+    await expect(highlightList).toContainText('Looks calm and readable.');
+    await expect(highlightList).not.toContainText('Claimed for run');
+    await expect(highlightList).not.toContainText('Updated metadata');
+    await expect(frame.getByRole('tab', { name: /^All/ })).toHaveCount(0);
+    await expect(frame.getByText('EXECUTION SUMMARY')).toHaveCount(0);
+
+    // Inline comment composer posts cleanly.
+    const commentBox = frame.getByLabel('Add a comment');
+    await commentBox.fill('Ready to ship.');
+    await frame.getByRole('button', { name: 'Post comment' }).click();
+    await expect(highlightList).toContainText('Ready to ship.');
+
+    // Verify zero horizontal overflow at 380px width.
+    await page.setViewportSize({ width: 380, height: 820 });
+    const overflow = await frame.locator('.tabby-sidepane').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 });

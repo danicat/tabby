@@ -150,6 +150,9 @@ interface AttachmentsSectionProps {
   onDeleteAttachment?: (group: AttachmentGroup) => void;
   onMarkdownClick: (e: MouseEvent) => void;
   onNotify: (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => void;
+  compact?: boolean;
+  hideTitle?: boolean;
+  hideGallery?: boolean;
 }
 
 export function AttachmentsSection({
@@ -163,6 +166,9 @@ export function AttachmentsSection({
   onDeleteAttachment,
   onMarkdownClick,
   onNotify,
+  compact = false,
+  hideTitle = false,
+  hideGallery = false,
 }: AttachmentsSectionProps): JSX.Element {
   const [mediaMap, setMediaMap] = useState<Record<string, LoadedMedia>>({});
   const [durations, setDurations] = useState<Record<string, string>>({});
@@ -332,10 +338,13 @@ export function AttachmentsSection({
 
   return (
     <>
-      {groups.length > 0 && (
-        <section class="tabby-proof-section" aria-label="Attachments">
-          <h3 class="tabby-drawer-section-title">Attachments</h3>
-          <div class="tabby-media-grid">
+      {!hideGallery && groups.length > 0 && (
+        <section
+          class={`tabby-proof-section${compact ? ' is-compact' : ''}`}
+          aria-label="Attachments"
+        >
+          {!hideTitle && <h3 class="tabby-drawer-section-title">Attachments</h3>}
+          <div class={`tabby-media-grid${compact ? ' is-compact' : ''}`}>
             {groups.map((group) => {
               const ref = group.latest;
               const kind = resolveAttachmentKind(ref);
@@ -344,6 +353,47 @@ export function AttachmentsSection({
               const revCount = group.revisions.length;
 
               if (kind === 'file') {
+                if (compact) {
+                  return (
+                    <div key={group.key} class="tabby-media-file-row-compact">
+                      <button
+                        type="button"
+                        class="tabby-media-file-row-trigger"
+                        data-kit-tooltip={`Preview ${ref.file_name}`}
+                        onClick={() => onPreviewChange({ group, blobId: ref.blob_id })}
+                      >
+                        <IconFile size={14} />
+                        <span class="tabby-media-file-row-name">{ref.file_name}</span>
+                        {revCount > 1 && (
+                          <span class="tabby-media-rev-pill">{revCount}v</span>
+                        )}
+                        <span class="tabby-media-size">{formatBytes(ref.size_bytes)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
+                        aria-label={`Save ${ref.file_name}`}
+                        data-kit-tooltip="Save as..."
+                        disabled={isDownloading}
+                        onClick={() => handleOpenSaveDialog(ref)}
+                      >
+                        <IconDownload size={13} />
+                      </button>
+                      {onDeleteAttachment && (
+                        <button
+                          type="button"
+                          class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn tabby-media-delete-btn"
+                          aria-label={`Delete ${ref.file_name}`}
+                          data-kit-tooltip="Delete attachment"
+                          onClick={() => onDeleteAttachment(group)}
+                        >
+                          <IconTrash size={13} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+
                 return (
                   <div key={group.key} class="tabby-media-item tabby-media-file-card">
                     <button

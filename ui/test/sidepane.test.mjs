@@ -31,7 +31,14 @@ const transpiled = ts.transpileModule(helperSrc, {
 }).outputText;
 
 const modURL = `data:text/javascript;base64,${Buffer.from(transpiled, 'utf8').toString('base64')}`;
-const { resolveLayoutMode, getCardRunState, getRecentSidePaneComments } = await import(modURL);
+const {
+  resolveLayoutMode,
+  getCardRunState,
+  getRecentSidePaneComments,
+  getSidePaneHighlights,
+  resolveDefaultSidePaneTab,
+  orderSidePaneAttachments,
+} = await import(modURL);
 
 test('resolveLayoutMode defaults to full board when host lacks chat capabilities', () => {
   assert.equal(
@@ -130,5 +137,60 @@ test('getRecentSidePaneComments returns newest comments and noted moves first', 
   assert.deepEqual(
     all.map((e) => e.id),
     ['e5', 'e4', 'e3'],
+  );
+});
+
+test('getSidePaneHighlights keeps high-signal outcomes and omits noisy lifecycle churn', () => {
+  const events = [
+    { id: 'e1', card_id: 'T-1', author: 'agent', kind: 'created', timestamp: '2026-12-31T10:00:00Z' },
+    { id: 'e2', card_id: 'T-1', author: 'agent', kind: 'claimed', timestamp: '2026-12-31T10:01:00Z' },
+    { id: 'e3', card_id: 'T-1', author: 'agent', kind: 'released', timestamp: '2026-12-31T10:02:00Z' },
+    { id: 'e4', card_id: 'T-1', author: 'human', kind: 'updated', timestamp: '2026-12-31T10:03:00Z' },
+    { id: 'e5', card_id: 'T-1', author: 'human', kind: 'moved', timestamp: '2026-12-31T10:04:00Z' },
+    { id: 'e6', card_id: 'T-1', author: 'human', kind: 'commented', body: 'Check dark mode', timestamp: '2026-12-31T10:05:00Z' },
+    { id: 'e7', card_id: 'T-1', author: 'agent', kind: 'bounced', body: 'Contrast too low', timestamp: '2026-12-31T10:06:00Z' },
+    { id: 'e8', card_id: 'T-1', author: 'agent', kind: 'completed', body: 'QA passed', timestamp: '2026-12-31T10:07:00Z' },
+    { id: 'e9', card_id: 'T-1', author: 'agent', kind: 'escalated', body: 'Needs sign-off', timestamp: '2026-12-31T10:08:00Z' },
+  ];
+
+  const highlights = getSidePaneHighlights(events);
+  assert.deepEqual(
+    highlights.map((e) => e.id),
+    ['e9', 'e8', 'e7', 'e6'],
+  );
+});
+
+test('resolveDefaultSidePaneTab prioritizes attachments, then attention highlights, then spec', () => {
+  assert.equal(
+    resolveDefaultSidePaneTab({ attachmentCount: 2, highlightCount: 3, needsAttention: true }),
+    'attachments',
+  );
+  assert.equal(
+    resolveDefaultSidePaneTab({ attachmentCount: 0, highlightCount: 1, needsAttention: true }),
+    'highlights',
+  );
+  assert.equal(
+    resolveDefaultSidePaneTab({ attachmentCount: 0, highlightCount: 4, needsAttention: false }),
+    'spec',
+  );
+  assert.equal(
+    resolveDefaultSidePaneTab({ attachmentCount: 0, highlightCount: 0, needsAttention: true }),
+    'spec',
+  );
+});
+
+test('orderSidePaneAttachments places videos and images ahead of audio and file rows', () => {
+  const groups = [
+    { key: 'notes', latest: { kind: 'file', mime_type: 'text/markdown' } },
+    { key: 'shot-2', latest: { kind: 'image', mime_type: 'image/png' } },
+    { key: 'clip', latest: { kind: 'video', mime_type: 'video/mp4' } },
+    { key: 'voice', latest: { kind: 'audio', mime_type: 'audio/mpeg' } },
+    { key: 'shot-1', latest: { kind: 'image', mime_type: 'image/png' } },
+  ];
+
+  const ordered = orderSidePaneAttachments(groups);
+  assert.deepEqual(
+    ordered.map((g) => g.key),
+    ['clip', 'shot-2', 'shot-1', 'voice', 'notes'],
   );
 });

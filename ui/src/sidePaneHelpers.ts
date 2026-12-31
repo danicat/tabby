@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
-import type { Card, CardSummary, Event as TabbyEvent, LiveRun } from './types';
+import type { Card, CardSummary, Event as TabbyEvent, LiveRun, MediaRef } from './types';
 
 export type LayoutMode = 'sidepane' | 'full';
 export type LayoutOverride = 'auto' | LayoutMode;
+export type SidePaneDetailTab = 'attachments' | 'highlights' | 'spec';
 
 /**
  * Resolves whether Tabby should render the compact Side Pane or the Full Board.
@@ -78,4 +79,51 @@ export function getRecentSidePaneComments(events?: TabbyEvent[], limit = 8): Tab
     }
   }
   return out;
+}
+
+/**
+ * Returns high-signal activity highlights (newest first) for the Side Pane:
+ * comments, QA/stage verdicts, rejections, bounces, escalations, failures,
+ * environment blockers, and move notes. Noisy lifecycle churn (created,
+ * claimed, released, updated, un-noted moves) is omitted.
+ */
+export function getSidePaneHighlights(events?: TabbyEvent[], limit = 25): TabbyEvent[] {
+  return getRecentSidePaneComments(events, limit);
+}
+
+/**
+ * Chooses the initial Side Pane detail tab for a card:
+ * - Attachments when the card has media/files (keeps showcase videos & screenshots above the fold)
+ * - Highlights when the card needs attention and has highlights (e.g. QA verdict or escalation)
+ * - Spec otherwise
+ */
+export function resolveDefaultSidePaneTab(opts: {
+  attachmentCount: number;
+  highlightCount: number;
+  needsAttention: boolean;
+}): SidePaneDetailTab {
+  if (opts.attachmentCount > 0) return 'attachments';
+  if (opts.needsAttention && opts.highlightCount > 0) return 'highlights';
+  return 'spec';
+}
+
+function attachmentKindRank(ref: Pick<MediaRef, 'kind' | 'mime_type'>): number {
+  if (ref.kind === 'video' || ref.mime_type?.startsWith('video/')) return 0;
+  if (ref.kind === 'image' || ref.mime_type?.startsWith('image/')) return 1;
+  if (ref.kind === 'audio' || ref.mime_type?.startsWith('audio/')) return 2;
+  return 3;
+}
+
+/**
+ * Orders attachment groups for the narrow Side Pane so showcase videos and
+ * screenshots sit above the fold ahead of audio and compact file rows,
+ * preserving relative newest-first order within each media type.
+ */
+export function orderSidePaneAttachments<T extends { latest: Pick<MediaRef, 'kind' | 'mime_type'> }>(
+  groups: readonly T[],
+): T[] {
+  return groups
+    .map((group, index) => ({ group, index, rank: attachmentKindRank(group.latest) }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index))
+    .map((entry) => entry.group);
 }

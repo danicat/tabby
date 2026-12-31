@@ -522,6 +522,24 @@ export function createBoardState(overrides = {}) {
       return { structuredContent: { ok: true, revision: state.revision } };
     }
 
+    if (name === 'tabby_note') {
+      state.revision += 1;
+      state.board.revision = state.revision;
+      const detail = state.cardDetails[args.card_id];
+      const event = {
+        id: `ev-${Date.now()}-${state.revision}`,
+        card_id: args.card_id,
+        author: args.author || 'human',
+        kind: 'commented',
+        body: args.body || '',
+        timestamp: now,
+      };
+      if (detail) {
+        detail.events = [...(detail.events || []), event];
+      }
+      return { structuredContent: { ok: true, revision: state.revision, event } };
+    }
+
     if (name === 'tabby_config') {
       state.revision += 1;
       state.board.revision = state.revision;
