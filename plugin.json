@@ -1,6 +1,6 @@
 {
   "name": "tabby",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Tabby",
   "description": "Personal Kanban board for Antigravity that runs fresh, isolated coding agents on each task with flexible manual and automatic columns and real verification gates.",
   "author": {
