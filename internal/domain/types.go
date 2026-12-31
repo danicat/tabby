@@ -42,6 +42,34 @@ const (
 	MaxImageBytes = 5 << 20 // 5 MiB cap for inline base64 JSON-RPC payloads
 )
 
+// StorageMode selects how Tabby persists board state.
+type StorageMode string
+
+const (
+	StorageModeLocal  StorageMode = "local"
+	StorageModeBackup StorageMode = "backup"
+	StorageModeRemote StorageMode = "remote"
+)
+
+// StorageConfig configures Tabby's optional Google Cloud Storage backend.
+type StorageConfig struct {
+	Mode     StorageMode `json:"mode" yaml:"mode"`
+	Bucket   string      `json:"bucket,omitempty" yaml:"bucket,omitempty"`
+	Prefix   string      `json:"prefix,omitempty" yaml:"prefix,omitempty"`
+	Endpoint string      `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
+}
+
+// StorageStatus reports the active storage backend, target bucket/prefix, and live sync status.
+type StorageStatus struct {
+	Mode         StorageMode `json:"mode"`
+	Bucket       string      `json:"bucket,omitempty"`
+	Prefix       string      `json:"prefix,omitempty"`
+	Endpoint     string      `json:"endpoint,omitempty"`
+	SyncState    string      `json:"sync_state"`
+	LastSyncedAt *time.Time  `json:"last_synced_at,omitempty"`
+	LastError    string      `json:"last_error,omitempty"`
+}
+
 // Environment declares how Tabby (the executor) prepares a workspace for the runner.
 type Environment struct {
 	Path string  `json:"path" yaml:"path"`
@@ -127,9 +155,11 @@ type MiniAppsSettings struct {
 
 // Settings holds host-local UI preferences stored in ${PLUGIN_DATA}/settings.json.
 type Settings struct {
-	Theme       string            `json:"theme" yaml:"theme"`
-	ShowPrompts bool              `json:"show_prompts,omitempty" yaml:"show_prompts,omitempty"`
-	MiniApps    *MiniAppsSettings `json:"mini_apps,omitempty" yaml:"mini_apps,omitempty"`
+	Theme            string            `json:"theme" yaml:"theme"`
+	ShowPrompts      bool              `json:"show_prompts,omitempty" yaml:"show_prompts,omitempty"`
+	EnableGCSStorage bool              `json:"enable_gcs_storage,omitempty" yaml:"enable_gcs_storage,omitempty"`
+	Storage          *StorageConfig    `json:"storage,omitempty" yaml:"storage,omitempty"`
+	MiniApps         *MiniAppsSettings `json:"mini_apps,omitempty" yaml:"mini_apps,omitempty"`
 }
 
 // IsMiniAppsEnabled reports whether the master inline mini-apps toggle is enabled.

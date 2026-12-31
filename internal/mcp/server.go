@@ -29,13 +29,15 @@ const (
 type Server struct {
 	srv         *sdkmcp.Server
 	repo        store.Repository
+	storage     StorageController
 	backend     backend.Backend
 	orch        Orchestrator
 	appHTML     []byte
 	appHTMLPath string
 	uploadDir   string
 
-	settingsRev atomic.Uint64
+	settingsRev                 atomic.Uint64
+	storageChangedAtSettingsRev atomic.Uint64
 
 	miniAppsMu         sync.Mutex
 	registeredMiniApps map[string]bool
@@ -69,6 +71,7 @@ func New(cfg Config) (*Server, error) {
 
 	s := &Server{
 		repo:        cfg.Repo,
+		storage:     cfg.Storage,
 		backend:     cfg.Backend,
 		orch:        cfg.Orchestrator,
 		appHTML:     cfg.AppHTML,
@@ -107,6 +110,16 @@ func (s *Server) MCPServer() *sdkmcp.Server { return s.srv }
 
 // SetOrchestrator attaches an orchestrator created after server construction.
 func (s *Server) SetOrchestrator(o Orchestrator) { s.orch = o }
+
+func (s *Server) storageStatus() domain.StorageStatus {
+	if s.storage != nil {
+		return s.storage.Status()
+	}
+	return domain.StorageStatus{
+		Mode:      domain.StorageModeLocal,
+		SyncState: "local",
+	}
+}
 
 // Close cleans up any in-flight staged upload temp files.
 func (s *Server) Close() error {
@@ -259,7 +272,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_config",
-		Description: "Read or configure Tabby settings, columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, mini_apps, default_model, workspace_roots, locked, columns), create_column, reorder_columns, health, gc_blobs, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
+		Description: "Read or configure Tabby settings, Google Cloud Storage backend (local, backup, or remote), columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, mini_apps, enable_gcs_storage, storage, default_model, workspace_roots, locked, columns), backup_now, restore_backup, gc_blobs, create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
 		Meta:        modelAppMeta,
 	}, s.handleConfig)
 

@@ -4,8 +4,6 @@ package local
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,6 +24,26 @@ var _ store.Repository = (*Store)(nil)
 type Store struct {
 	dataDir, settingsPath string
 	mu, settingsMu        sync.RWMutex
+	onMutate              func(context.Context) error
+}
+
+// SetOnMutate registers a hook invoked after any local state mutation commits
+// (once internal locks are released). Returning a non-nil error propagates it
+// to the caller of the mutating method.
+func (s *Store) SetOnMutate(fn func(context.Context) error) {
+	s.mu.Lock()
+	s.onMutate = fn
+	s.mu.Unlock()
+}
+
+func (s *Store) notifyMutated(ctx context.Context) error {
+	s.mu.RLock()
+	fn := s.onMutate
+	s.mu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(ctx)
 }
 
 // New opens or initializes a flat single-board Tabby store under dataDir.
@@ -93,8 +111,30 @@ func (s *Store) withLock(ctx context.Context, exclusive bool, fn func() error) e
 	return fn()
 }
 
-func (s *Store) withMutate(ctx context.Context, fn func(b *domain.Board, now time.Time) (bool, error)) error {
+// WithReadLock executes fn while holding both the board/card shared lock and the
+// settings read lock so callers (such as BackupStore) can capture a consistent
+// point-in-time snapshot without racing concurrent local writes.
+func (s *Store) WithReadLock(ctx context.Context, fn func() error) error {
+	return s.withLock(ctx, false, func() error {
+		s.settingsMu.RLock()
+		defer s.settingsMu.RUnlock()
+		return fn()
+	})
+}
+
+// WithWriteLock executes fn while holding both the board/card exclusive lock and
+// the settings write lock (used by Restore to replace local state safely).
+func (s *Store) WithWriteLock(ctx context.Context, fn func() error) error {
 	return s.withLock(ctx, true, func() error {
+		s.settingsMu.Lock()
+		defer s.settingsMu.Unlock()
+		return fn()
+	})
+}
+
+func (s *Store) withMutate(ctx context.Context, fn func(b *domain.Board, now time.Time) (bool, error)) error {
+	mutated := false
+	err := s.withLock(ctx, true, func() error {
 		b, err := s.readBoardLocked()
 		if err != nil {
 			return err
@@ -106,14 +146,16 @@ func (s *Store) withMutate(ctx context.Context, fn func(b *domain.Board, now tim
 		if err != nil || !dirty {
 			return err
 		}
-		return s.writeBoardLocked(b)
+		if err := s.writeBoardLocked(b); err != nil {
+			return err
+		}
+		mutated = true
+		return nil
 	})
-}
-
-func randHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	if err != nil || !mutated {
+		return err
+	}
+	return s.notifyMutated(ctx)
 }
 
 func (s *Store) readBoardLocked() (domain.Board, error) {
@@ -176,12 +218,15 @@ func (s *Store) SaveSettings(ctx context.Context, in domain.Settings) error {
 	}
 	in = domain.NormalizeSettings(in)
 	s.settingsMu.Lock()
-	defer s.settingsMu.Unlock()
 	raw, err := json.MarshalIndent(in, "", "  ")
+	if err == nil {
+		err = pathguard.WriteFileAtomic(s.settingsPath, append(raw, '\n'), 0o600)
+	}
+	s.settingsMu.Unlock()
 	if err != nil {
 		return err
 	}
-	return pathguard.WriteFileAtomic(s.settingsPath, append(raw, '\n'), 0o600)
+	return s.notifyMutated(ctx)
 }
 
 func (s *Store) GetBoard(ctx context.Context) (domain.Board, error) {
@@ -195,61 +240,31 @@ func (s *Store) GetBoard(ctx context.Context) (domain.Board, error) {
 }
 
 func (s *Store) SaveBoard(ctx context.Context, in domain.Board) (domain.Board, error) {
-	for i := range in.Columns {
-		if in.Columns[i].State == "" {
-			in.Columns[i].State = domain.ColumnStatePlay
-		}
-		if wf := strings.TrimSpace(in.Columns[i].Workflow); wf != "" {
-			norm, err := domain.NormalizeWorkflowName(wf)
-			if err != nil {
-				return domain.Board{}, fmt.Errorf("%w: column %q has %v", store.ErrInvalidInput, in.Columns[i].ID, err)
-			}
-			in.Columns[i].Workflow = norm
-		} else {
-			in.Columns[i].Workflow = ""
-		}
-	}
-	in.WorkspaceRoots = domain.DedupeStrings(in.WorkspaceRoots)
-	in.DefaultModel = strings.TrimSpace(in.DefaultModel)
-	if err := domain.ValidateBoard(in); err != nil {
-		return domain.Board{}, fmt.Errorf("%w: %v", store.ErrInvalidInput, err)
+	in, err := store.NormalizeAndValidateBoard(in)
+	if err != nil {
+		return domain.Board{}, err
 	}
 	var saved domain.Board
-	err := s.withLock(ctx, true, func() error {
+	err = s.withLock(ctx, true, func() error {
 		existing, err := s.readBoardLocked()
 		if err != nil {
 			return err
-		}
-		if in.Revision > 0 && in.Revision != existing.Revision {
-			return fmt.Errorf("%w: board is at revision %d, want %d", store.ErrRevisionConflict, existing.Revision, in.Revision)
-		}
-		newCols := make(map[string]bool, len(in.Columns))
-		for _, c := range in.Columns {
-			newCols[c.ID] = true
 		}
 		cards, err := s.loadAllCardsLocked(false)
 		if err != nil {
 			return err
 		}
-		for _, c := range cards {
-			if c.Archived {
-				continue
-			}
-			if !newCols[c.Column] {
-				return fmt.Errorf("%w: cannot remove column %q with active card %s", store.ErrInvalidInput, c.Column, c.ID)
-			}
+		next, err := store.ApplySaveBoard(existing, in, cards, time.Now().UTC())
+		if err != nil {
+			return err
 		}
-		order := make(map[string][]string, len(in.Columns))
-		for _, c := range in.Columns {
-			if ids := existing.ColumnOrder[c.ID]; len(ids) > 0 {
-				order[c.ID] = ids
-			}
-		}
-		in.ColumnOrder, in.NextCardNum, in.Revision, in.UpdatedAt = order, existing.NextCardNum, existing.Revision+1, time.Now().UTC()
-		saved = in
-		return s.writeBoardLocked(in)
+		saved = next
+		return s.writeBoardLocked(next)
 	})
-	return saved, err
+	if err != nil {
+		return saved, err
+	}
+	return saved, s.notifyMutated(ctx)
 }
 
 func (s *Store) DiscoverWorkspaces(ctx context.Context) ([]domain.DiscoveredWorkspace, error) {

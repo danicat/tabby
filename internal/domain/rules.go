@@ -5,6 +5,8 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,6 +21,7 @@ const (
 var (
 	workflowNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 	hexColorPattern     = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	gcsBucketPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$`)
 )
 
 // NormalizeWorkflowName trims and lowercases a workflow name and validates its format.
@@ -172,6 +175,11 @@ func ValidateSettings(s Settings) error {
 	default:
 		return fmt.Errorf("invalid theme %q: must be system, light, or dark", s.Theme)
 	}
+	if s.Storage != nil {
+		if _, err := NormalizeStorageConfig(*s.Storage); err != nil {
+			return err
+		}
+	}
 	if s.MiniApps != nil {
 		for id := range s.MiniApps.Apps {
 			if !IsValidMiniAppID(id) {
@@ -185,6 +193,127 @@ func ValidateSettings(s Settings) error {
 		}
 	}
 	return nil
+}
+
+// ValidateGCSBucket validates a Google Cloud Storage bucket name.
+func ValidateGCSBucket(raw string) error {
+	bucket := strings.TrimSpace(raw)
+	if bucket == "" {
+		return errors.New("storage bucket is required")
+	}
+	if bucket == "." || bucket == ".." || strings.Contains(bucket, "..") || !gcsBucketPattern.MatchString(bucket) {
+		return fmt.Errorf("invalid storage bucket %q: use 3 to 63 lowercase letters, digits, hyphens, underscores, or dots (starting and ending with a letter or digit)", raw)
+	}
+	return nil
+}
+
+// ValidateGCSEndpoint restricts custom GCS API endpoints to official Google API
+// HTTPS hosts or localhost/loopback emulator addresses to prevent SSRF.
+func ValidateGCSEndpoint(raw string) error {
+	endpoint := strings.TrimSpace(raw)
+	if endpoint == "" {
+		return nil
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return fmt.Errorf("invalid storage endpoint %q: %w", raw, err)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid storage endpoint %q: userinfo, query, and fragment are not allowed", raw)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return fmt.Errorf("invalid storage endpoint %q: host is required", raw)
+	}
+	switch scheme {
+	case "https":
+		if host == "storage.googleapis.com" || isValidGoogleAPISubdomain(host) {
+			return nil
+		}
+		if host == "localhost" {
+			return nil
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil
+		}
+	case "http":
+		if host == "localhost" {
+			return nil
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid storage endpoint %q: must be an https://*.googleapis.com URL or a localhost/loopback emulator URL", raw)
+}
+
+func isValidGoogleAPISubdomain(host string) bool {
+	if !strings.HasSuffix(host, ".googleapis.com") {
+		return false
+	}
+	sub := strings.TrimSuffix(host, ".googleapis.com")
+	if sub == "" || strings.HasPrefix(sub, ".") || strings.HasSuffix(sub, ".") || strings.Contains(sub, "..") {
+		return false
+	}
+	for _, r := range sub {
+		isLower := r >= 'a' && r <= 'z'
+		isDigit := r >= '0' && r <= '9'
+		if !isLower && !isDigit && r != '-' && r != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeStorageConfig trims, normalizes, and validates a StorageConfig.
+func NormalizeStorageConfig(in StorageConfig) (StorageConfig, error) {
+	mode := StorageMode(strings.ToLower(strings.TrimSpace(string(in.Mode))))
+	if mode == "" {
+		mode = StorageModeLocal
+	}
+	bucket := strings.TrimSpace(in.Bucket)
+	prefix := strings.Trim(strings.TrimSpace(in.Prefix), "/")
+	endpoint := strings.TrimRight(strings.TrimSpace(in.Endpoint), "/")
+
+	if endpoint != "" {
+		if err := ValidateGCSEndpoint(endpoint); err != nil {
+			return StorageConfig{}, err
+		}
+	}
+
+	switch mode {
+	case StorageModeLocal:
+		if bucket != "" {
+			if err := ValidateGCSBucket(bucket); err != nil {
+				return StorageConfig{}, err
+			}
+		}
+		return StorageConfig{
+			Mode:     StorageModeLocal,
+			Bucket:   bucket,
+			Prefix:   prefix,
+			Endpoint: endpoint,
+		}, nil
+	case StorageModeBackup, StorageModeRemote:
+		if bucket == "" {
+			return StorageConfig{}, fmt.Errorf("storage bucket is required for %s mode", mode)
+		}
+		if err := ValidateGCSBucket(bucket); err != nil {
+			return StorageConfig{}, err
+		}
+		if prefix == "" {
+			prefix = "tabby"
+		}
+		return StorageConfig{
+			Mode:     mode,
+			Bucket:   bucket,
+			Prefix:   prefix,
+			Endpoint: endpoint,
+		}, nil
+	default:
+		return StorageConfig{}, fmt.Errorf("invalid storage mode %q: must be local, backup, or remote", in.Mode)
+	}
 }
 
 func ValidateColumns(cols []Column) error {

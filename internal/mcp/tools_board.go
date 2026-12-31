@@ -25,6 +25,7 @@ func (s *Server) handleOpenTabby(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	}
 	out := OpenTabbyOutput{
 		Backend:          s.backend.Name(),
+		Storage:          s.storageStatus(),
 		Settings:         settings,
 		Board:            snap.board,
 		Cards:            snap.cards,
@@ -250,10 +251,12 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			return toolErr[ConfigOutput](err)
 		}
 		rev := s.settingsRev.Load()
+		storageStatus := s.storageStatus()
 		return mcpui.StructuredResult(
-			formatConfigGetText(settings, rev, b, workspaces, workflows, tags, prompts),
+			formatConfigGetText(settings, rev, storageStatus, b, workspaces, workflows, tags, prompts),
 			ConfigOutput{
 				OK:               true,
+				Storage:          &storageStatus,
 				Settings:         &settings,
 				SettingsRevision: rev,
 				Board:            &b,
@@ -265,8 +268,81 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		)
 
 	case "update":
-		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil || in.MiniApps != nil
+		curSettings, err := s.repo.GetSettings(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		effectiveGCS := curSettings.EnableGCSStorage
+		if in.EnableGCSStorage != nil {
+			effectiveGCS = *in.EnableGCSStorage
+		}
+
+		curStatus := s.storageStatus()
+		targetStorage := in.Storage
+		if targetStorage != nil {
+			targetMode := domain.StorageMode(strings.ToLower(strings.TrimSpace(string(targetStorage.Mode))))
+			if targetMode != "" && targetMode != domain.StorageModeLocal && !effectiveGCS {
+				return mcpui.ErrorResult("Google Cloud Storage is disabled. Enable it in Settings (enable_gcs_storage: true) before switching to backup or remote mode."), ConfigOutput{}, nil
+			}
+		}
+		// Disabling the GCS feature flag while on backup or remote automatically returns to local storage.
+		if in.EnableGCSStorage != nil && !*in.EnableGCSStorage && curStatus.Mode != domain.StorageModeLocal && targetStorage == nil {
+			targetStorage = &domain.StorageConfig{
+				Mode:     domain.StorageModeLocal,
+				Bucket:   curStatus.Bucket,
+				Prefix:   curStatus.Prefix,
+				Endpoint: curStatus.Endpoint,
+			}
+		}
+
+		wantStorage := targetStorage != nil
+		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil || in.EnableGCSStorage != nil || in.MiniApps != nil
 		wantBoard := in.DefaultModel != nil || in.WorkspaceRoots != nil || in.Locked != nil || len(in.Columns) > 0
+
+		if wantStorage && wantBoard {
+			return mcpui.ErrorResult("Cannot modify board fields (default_model, workspace_roots, locked, or columns) in the same call as switching storage; switch storage first."), ConfigOutput{}, nil
+		}
+
+		// Validate settings inputs before mutating storage so an invalid setting
+		// (for example an unknown theme) never leaves the storage backend switched.
+		if wantSettings {
+			candidate := curSettings
+			if strings.TrimSpace(in.Theme) != "" {
+				candidate.Theme = strings.TrimSpace(in.Theme)
+			}
+			if in.ShowPrompts != nil {
+				candidate.ShowPrompts = *in.ShowPrompts
+			}
+			if in.EnableGCSStorage != nil {
+				candidate.EnableGCSStorage = *in.EnableGCSStorage
+			}
+			if in.MiniApps != nil {
+				candidate.MiniApps = domain.MergeMiniApps(candidate.MiniApps, in.MiniApps)
+			}
+			if err := domain.ValidateSettings(candidate); err != nil {
+				return mcpui.ErrorResult("Invalid settings: %v.", err), ConfigOutput{}, nil
+			}
+		}
+
+		storageChanged := false
+		if wantStorage {
+			if s.storage == nil {
+				return mcpui.ErrorResult("Live storage reconfiguration is not enabled on this server."), ConfigOutput{}, nil
+			}
+			normTarget, err := domain.NormalizeStorageConfig(*targetStorage)
+			if err != nil {
+				return mcpui.ErrorResult("Invalid storage configuration: %v.", err), ConfigOutput{}, nil
+			}
+			switchingBackend := normTarget.Mode != curStatus.Mode ||
+				(normTarget.Mode != domain.StorageModeLocal && (normTarget.Bucket != curStatus.Bucket || normTarget.Prefix != curStatus.Prefix || normTarget.Endpoint != curStatus.Endpoint))
+			if switchingBackend && len(s.liveRuns()) > 0 {
+				return mcpui.ErrorResult("Cannot switch storage backend while automated runs are active. Wait for active runs to finish or pause columns first."), ConfigOutput{}, nil
+			}
+			if _, err := s.storage.Configure(ctx, normTarget); err != nil {
+				return toolErr[ConfigOutput](err)
+			}
+			storageChanged = true
+		}
 
 		settings, err := s.repo.GetSettings(ctx)
 		if err != nil {
@@ -278,6 +354,9 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			}
 			if in.ShowPrompts != nil {
 				settings.ShowPrompts = *in.ShowPrompts
+			}
+			if in.EnableGCSStorage != nil {
+				settings.EnableGCSStorage = *in.EnableGCSStorage
 			}
 			if in.MiniApps != nil {
 				settings.MiniApps = domain.MergeMiniApps(settings.MiniApps, in.MiniApps)
@@ -333,9 +412,14 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			}
 			s.syncMiniAppTools(settings)
 			settingsRev = s.settingsRev.Add(1)
+		} else if storageChanged {
+			settingsRev = s.settingsRev.Add(1)
+		}
+		if storageChanged {
+			s.storageChangedAtSettingsRev.Store(settingsRev)
 		}
 
-		if wantBoard {
+		if wantBoard || storageChanged {
 			s.notifyBoardChanged(ctx)
 		}
 
@@ -364,10 +448,87 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		if err != nil {
 			return toolErr[ConfigOutput](err)
 		}
+		storageStatus := s.storageStatus()
 		return mcpui.StructuredResult(
-			fmt.Sprintf("Updated Tabby config (board revision %d, settings revision %d).", b.Revision, settingsRev),
+			fmt.Sprintf("Updated Tabby config (storage: %s, board revision %d, settings revision %d).", storageStatus.Mode, b.Revision, settingsRev),
 			ConfigOutput{
 				OK:               true,
+				Storage:          &storageStatus,
+				Settings:         &settings,
+				SettingsRevision: settingsRev,
+				Board:            &b,
+				Workspaces:       &workspaces,
+				Workflows:        &workflows,
+				Tags:             &tags,
+				Prompts:          &prompts,
+			},
+		)
+
+	case "backup_now":
+		if s.storage == nil {
+			return mcpui.ErrorResult("Manual backup is only available in GCS backup mode."), ConfigOutput{}, nil
+		}
+		st, err := s.storage.BackupNow(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		return mcpui.StructuredResult(
+			fmt.Sprintf("Backed up Tabby state to gs://%s/%s.", st.Bucket, st.Prefix),
+			ConfigOutput{OK: true, Storage: &st},
+		)
+
+	case "restore_backup":
+		if !in.Approved {
+			return mcpui.ErrorResult("Restoring from GCS overwrites local board files and requires explicit human approval (approved: true)."), ConfigOutput{}, nil
+		}
+		if s.storage == nil {
+			return mcpui.ErrorResult("Restore from GCS is only available in GCS backup mode."), ConfigOutput{}, nil
+		}
+		st, err := s.storage.RestoreBackup(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		settingsRev := s.settingsRev.Add(1)
+		s.storageChangedAtSettingsRev.Store(settingsRev)
+		s.notifyBoardChanged(ctx)
+		settings, err := s.repo.GetSettings(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		b, err := s.repo.GetBoard(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		workspaces, err := s.repo.DiscoverWorkspaces(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if workspaces == nil {
+			workspaces = []domain.DiscoveredWorkspace{}
+		}
+		workflows, err := s.repo.ListWorkflows(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if workflows == nil {
+			workflows = []domain.Workflow{}
+		}
+		tags, err := s.repo.ListTags(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		if tags == nil {
+			tags = []domain.TagDef{}
+		}
+		prompts, err := s.repo.ListPrompts(ctx)
+		if err != nil {
+			return toolErr[ConfigOutput](err)
+		}
+		return mcpui.StructuredResult(
+			fmt.Sprintf("Restored Tabby state from gs://%s/%s (board revision %d).", st.Bucket, st.Prefix, b.Revision),
+			ConfigOutput{
+				OK:               true,
+				Storage:          &st,
 				Settings:         &settings,
 				SettingsRevision: settingsRev,
 				Board:            &b,
@@ -675,7 +836,8 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		} else {
 			health.Message = fmt.Sprintf("Backend %s is healthy (%d workspace(s) discovered).", s.backend.Name(), len(workspaces))
 		}
-		return mcpui.StructuredResult(health.Message, ConfigOutput{OK: true, Health: &health})
+		storageStatus := s.storageStatus()
+		return mcpui.StructuredResult(health.Message, ConfigOutput{OK: true, Storage: &storageStatus, Health: &health})
 
 	case "gc_blobs":
 		grace := store.DefaultBlobGCGraceWindow
@@ -700,7 +862,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		return mcpui.StructuredResult(summary, ConfigOutput{OK: true, BlobGC: &res})
 
 	default:
-		return mcpui.ErrorResult("Invalid action %q: use get, update, health, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt.", in.Action), ConfigOutput{}, nil
+		return mcpui.ErrorResult("Invalid action %q: use get, update, health, backup_now, restore_backup, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt.", in.Action), ConfigOutput{}, nil
 	}
 }
 

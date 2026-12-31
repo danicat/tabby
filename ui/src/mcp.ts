@@ -39,6 +39,7 @@ import type {
   QueryRunsPayload,
   ReviewPayload,
   SaveMediaPayload,
+  StorageConfig,
   UploadMediaPayload,
 } from './types';
 
@@ -417,6 +418,8 @@ export class TabbyClient {
       | 'get'
       | 'update'
       | 'health'
+      | 'backup_now'
+      | 'restore_backup'
       | 'create_column'
       | 'reorder_columns'
       | 'list_workflows'
@@ -431,6 +434,9 @@ export class TabbyClient {
     theme?: ThemePreference;
     show_prompts?: boolean;
     mini_apps?: MiniAppsSettings;
+    enable_gcs_storage?: boolean;
+    storage?: StorageConfig;
+    approved?: boolean;
     default_model?: string;
     workspace_roots?: string[];
     locked?: boolean;
@@ -451,6 +457,14 @@ export class TabbyClient {
     prompt_body?: string;
   }): Promise<ConfigPayload> {
     return this.callTool<ConfigPayload>('tabby_config', args);
+  }
+
+  backupNow(): Promise<ConfigPayload> {
+    return this.config({ action: 'backup_now' });
+  }
+
+  restoreBackup(): Promise<ConfigPayload> {
+    return this.config({ action: 'restore_backup', approved: true });
   }
 
   savePrompt(input: { name: string; body: string; previous_name?: string }): Promise<ConfigPayload> {

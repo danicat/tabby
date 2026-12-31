@@ -22,6 +22,24 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 export type ViewMode = 'board' | 'focus' | 'prompts' | 'workflows' | 'tags' | 'archive';
 export type AttentionKind = 'approval' | 'escalated' | 'paused_column';
 export type ArchiveOutcome = 'completed' | 'aborted';
+export type StorageMode = 'local' | 'backup' | 'remote';
+
+export interface StorageConfig {
+  mode: StorageMode;
+  bucket?: string;
+  prefix?: string;
+  endpoint?: string;
+}
+
+export interface StorageStatus {
+  mode: StorageMode;
+  bucket?: string;
+  prefix?: string;
+  endpoint?: string;
+  sync_state: string;
+  last_synced_at?: string;
+  last_error?: string;
+}
 
 export interface MiniAppsSettings {
   enabled?: boolean;
@@ -31,6 +49,8 @@ export interface MiniAppsSettings {
 export interface Settings {
   theme: ThemePreference | '';
   show_prompts?: boolean;
+  enable_gcs_storage?: boolean;
+  storage?: StorageConfig;
   mini_apps?: MiniAppsSettings;
 }
 
@@ -224,6 +244,7 @@ export interface LiveRun {
 
 export interface OpenTabbyPayload {
   backend: string;
+  storage?: StorageStatus;
   settings: Settings;
   board: Board;
   cards: CardSummary[];
@@ -288,6 +309,7 @@ export interface AppSyncPayload {
   revision: number;
   settings_revision: number;
   backend: string;
+  storage?: StorageStatus;
   settings?: Settings;
   board?: Board;
   cards?: CardSummary[];
@@ -367,6 +389,7 @@ export interface NotePayload {
 
 export interface ConfigPayload {
   ok: true;
+  storage?: StorageStatus;
   settings?: Settings;
   settings_revision?: number;
   board?: Board;

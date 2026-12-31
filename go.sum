@@ -1,3 +1,5 @@
+cloud.google.com/go/compute/metadata v0.9.0 h1:pDUj4QMoPejqq20dK0Pg2N4yG9zIkYGdBtwLoEkH9Zs=
+cloud.google.com/go/compute/metadata v0.9.0/go.mod h1:E0bWwX5wTnLPedCKqk3pJmVgCBSM6qQI1yTBdEb3C10=
 github.com/danicat/mcp-app-kit v0.6.0 h1:CEX3LDxQWPeAM5S2nRCNu/h9b7yoEHjpTrJmbZYJtO0=
 github.com/danicat/mcp-app-kit v0.6.0/go.mod h1:j+ewjpVbnQ6KMNWxeQqENXuFXkU6MMxTAOVLCKGLEds=
 github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=

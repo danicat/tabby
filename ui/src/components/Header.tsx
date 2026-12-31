@@ -25,20 +25,53 @@ import {
   IconTag,
   IconWorkflows,
 } from '../icons';
-import type { ViewMode } from '../types';
+import type { StorageStatus, ViewMode } from '../types';
 
 interface HeaderProps {
   viewMode: ViewMode;
   attentionCount: number;
   showPrompts: boolean;
+  enableGCSStorage: boolean;
+  storage: StorageStatus;
   onChangeView: (mode: ViewMode) => void;
   onOpenSettings: () => void;
+}
+
+function storagePillLabel(storage: StorageStatus): string {
+  if (storage.mode === 'backup') return 'GCS Backup';
+  if (storage.mode === 'remote') return 'GCS Remote';
+  return 'Local';
+}
+
+function storagePillTooltip(storage: StorageStatus): string {
+  if (storage.mode === 'local') {
+    return 'Local filesystem storage (click to configure Google Cloud Storage)';
+  }
+  const target = storage.bucket
+    ? `gs://${storage.bucket}/${storage.prefix || 'tabby'}`
+    : 'Google Cloud Storage';
+  if (storage.sync_state === 'error' && storage.last_error) {
+    return `${storagePillLabel(storage)} · ${target} · Error: ${storage.last_error}`;
+  }
+  const stateLabel =
+    storage.sync_state === 'synced'
+      ? 'Synced'
+      : storage.sync_state === 'syncing'
+        ? 'Syncing'
+        : storage.sync_state === 'pending'
+          ? 'Pending'
+          : storage.sync_state === 'connected'
+            ? 'Connected'
+            : storage.sync_state;
+  return `${storagePillLabel(storage)} · ${target} · ${stateLabel}`;
 }
 
 export function Header({
   viewMode,
   attentionCount,
   showPrompts,
+  enableGCSStorage,
+  storage,
   onChangeView,
   onOpenSettings,
 }: HeaderProps): JSX.Element {
@@ -132,6 +165,20 @@ export function Header({
       </div>
 
       <div class="kit-zone-header-actions tabby-header-end">
+        {(enableGCSStorage || storage.mode !== 'local') && (
+          <button
+            type="button"
+            class={`tabby-storage-pill is-${storage.mode} is-state-${storage.sync_state || 'local'}`}
+            aria-label={`Storage: ${storagePillLabel(storage)}`}
+            data-kit-tooltip={storagePillTooltip(storage)}
+            onClick={onOpenSettings}
+          >
+            {storage.mode !== 'local' && (
+              <span class={`tabby-storage-dot is-${storage.sync_state || 'synced'}`} aria-hidden="true" />
+            )}
+            <span>{storagePillLabel(storage)}</span>
+          </button>
+        )}
         <button
           type="button"
           class="kit-btn kit-btn-ghost kit-btn-icon"

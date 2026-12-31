@@ -22,9 +22,11 @@ import (
 	"time"
 
 	localbackend "github.com/danicat/tabby/internal/backend/local"
+	"github.com/danicat/tabby/internal/domain"
 	tabbymcp "github.com/danicat/tabby/internal/mcp"
 	"github.com/danicat/tabby/internal/runtime"
-	localstore "github.com/danicat/tabby/internal/store/local"
+	"github.com/danicat/tabby/internal/store"
+	gcsstore "github.com/danicat/tabby/internal/store/gcs"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -78,6 +80,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	httpAddr := fs.String("http", os.Getenv("TABBY_HTTP_ADDR"), "Listen address for Streamable HTTP MCP transport (empty uses stdio; loopback only by default)")
 	httpAllowNonLoopback := fs.Bool("http-allow-non-loopback", isTruthy(os.Getenv("TABBY_HTTP_ALLOW_NON_LOOPBACK")), "Allow Streamable HTTP MCP transport to bind non-loopback addresses (requires TABBY_HTTP_TOKEN)")
 	disableOrch := fs.Bool("disable-orchestrator", isTruthy(os.Getenv("TABBY_DISABLE_ORCHESTRATOR")), "Disable the embedded background orchestrator")
+	storageMode := fs.String("storage-mode", os.Getenv("TABBY_STORAGE_MODE"), "Board storage backend: local (default), backup (local + GCS mirror), or remote (GCS)")
+	gcsBucket := fs.String("gcs-bucket", os.Getenv("TABBY_GCS_BUCKET"), "Google Cloud Storage bucket name (required for backup and remote storage modes)")
+	gcsPrefix := fs.String("gcs-prefix", os.Getenv("TABBY_GCS_PREFIX"), "Google Cloud Storage object prefix (default: tabby)")
+	gcsEndpoint := fs.String("gcs-endpoint", os.Getenv("TABBY_GCS_ENDPOINT"), "Optional custom GCS API endpoint (defaults to STORAGE_EMULATOR_HOST or Google Cloud Storage)")
+	gcsRestore := fs.Bool("gcs-restore", false, "Restore local state from Google Cloud Storage before opening in backup mode")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -116,10 +123,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("create data directory: %w", err)
 	}
 
-	repo, err := localstore.New(resolvedDir, filepath.Join(resolvedDir, "settings.json"))
+	mgr, err := openRepository(ctx, storageOptions{
+		Mode:         *storageMode,
+		DataDir:      resolvedDir,
+		SettingsPath: filepath.Join(resolvedDir, "settings.json"),
+		GCSBucket:    *gcsBucket,
+		GCSPrefix:    *gcsPrefix,
+		GCSEndpoint:  *gcsEndpoint,
+		GCSRestore:   *gcsRestore,
+	})
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
 	}
+	defer func() { _ = mgr.Close() }()
 	be, err := localbackend.New(localbackend.Config{
 		WorktreeRoot: filepath.Join(resolvedDir, "worktrees"),
 		Version:      ver,
@@ -129,7 +145,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 
 	srv, err := tabbymcp.New(tabbymcp.Config{
-		Repo:        repo,
+		Repo:        mgr,
+		Storage:     mgr,
 		Backend:     be,
 		AppHTML:     appHTML,
 		AppHTMLPath: os.Getenv("TABBY_APP_HTML"),
@@ -147,7 +164,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var orchDone chan error
 	if !*disableOrch {
 		orch, err := runtime.New(runtime.Config{
-			Repo:           repo,
+			Repo:           mgr,
 			Backend:        be,
 			Workspace:      be.Worktrees(),
 			LeaderLockPath: filepath.Join(resolvedDir, "leader.lock"),
@@ -174,10 +191,66 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			serveErr = orchErr
 		}
 	}
+	if closeErr := mgr.Close(); closeErr != nil && serveErr == nil {
+		serveErr = closeErr
+	}
 	if errors.Is(serveErr, context.Canceled) {
 		return nil
 	}
 	return serveErr
+}
+
+type storageOptions struct {
+	Mode         string
+	DataDir      string
+	SettingsPath string
+	GCSBucket    string
+	GCSPrefix    string
+	GCSEndpoint  string
+	GCSRestore   bool
+}
+
+func openRepository(ctx context.Context, opts storageOptions) (*gcsstore.Manager, error) {
+	rawMode := strings.ToLower(strings.TrimSpace(opts.Mode))
+	cfg := domain.StorageConfig{
+		Mode:     domain.StorageMode(rawMode),
+		Bucket:   strings.TrimSpace(opts.GCSBucket),
+		Prefix:   strings.TrimSpace(opts.GCSPrefix),
+		Endpoint: strings.TrimSpace(opts.GCSEndpoint),
+	}
+
+	// If no explicit CLI/env storage mode or bucket was passed, honor any saved
+	// storage configuration from settings.json; otherwise default to local.
+	if rawMode == "" && cfg.Bucket == "" && cfg.Prefix == "" && cfg.Endpoint == "" {
+		if saved, err := gcsstore.LoadSavedStorageConfig(opts.SettingsPath); err == nil && saved != nil {
+			cfg = *saved
+		}
+	}
+	if cfg.Mode == "" {
+		cfg.Mode = domain.StorageModeLocal
+	}
+
+	if opts.GCSRestore && cfg.Mode != domain.StorageModeBackup {
+		return nil, fmt.Errorf("--gcs-restore is only supported when --storage-mode is backup (got %q)", cfg.Mode)
+	}
+
+	switch cfg.Mode {
+	case domain.StorageModeLocal:
+	case domain.StorageModeBackup, domain.StorageModeRemote:
+		if cfg.Bucket == "" {
+			return nil, fmt.Errorf("%s mode requires --gcs-bucket (or TABBY_GCS_BUCKET)", cfg.Mode)
+		}
+	default:
+		return nil, fmt.Errorf("invalid storage-mode %q: must be local, backup, or remote", opts.Mode)
+	}
+
+	var _ store.Repository = (*gcsstore.Manager)(nil)
+	return gcsstore.NewManager(ctx, gcsstore.ManagerConfig{
+		DataDir:      opts.DataDir,
+		SettingsPath: opts.SettingsPath,
+		Initial:      cfg,
+		ForceRestore: opts.GCSRestore,
+	})
 }
 
 // resolveDataDir returns the single canonical Tabby data directory.

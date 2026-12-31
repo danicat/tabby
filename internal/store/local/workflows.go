@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -16,32 +15,6 @@ import (
 	"github.com/danicat/tabby/internal/store"
 	"gopkg.in/yaml.v3"
 )
-
-var defaultWorkflowOrder = map[string]int{
-	"backlog":     0,
-	"in_progress": 1,
-	"qa":          2,
-	"approval":    3,
-	"deploy":      4,
-	"done":        5,
-}
-
-func sortWorkflows(list []domain.Workflow) {
-	sort.Slice(list, func(i, j int) bool {
-		oi, hasI := defaultWorkflowOrder[list[i].Name]
-		oj, hasJ := defaultWorkflowOrder[list[j].Name]
-		switch {
-		case hasI && hasJ:
-			return oi < oj
-		case hasI:
-			return true
-		case hasJ:
-			return false
-		default:
-			return list[i].Name < list[j].Name
-		}
-	})
-}
 
 func (s *Store) workflowsPath() string {
 	return filepath.Join(s.dataDir, "workflows.yaml")
@@ -52,7 +25,7 @@ func (s *Store) readWorkflowsLocked() ([]domain.Workflow, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			defs := domain.DefaultWorkflows()
-			sortWorkflows(defs)
+			store.SortWorkflows(defs)
 			return defs, nil
 		}
 		return nil, err
@@ -71,12 +44,12 @@ func (s *Store) readWorkflowsLocked() ([]domain.Workflow, error) {
 		w.Title = strings.TrimSpace(w.Title)
 		out = append(out, w)
 	}
-	sortWorkflows(out)
+	store.SortWorkflows(out)
 	return out, nil
 }
 
 func (s *Store) writeWorkflowsLocked(list []domain.Workflow) error {
-	sortWorkflows(list)
+	store.SortWorkflows(list)
 	raw, err := yaml.Marshal(list)
 	if err != nil {
 		return err
@@ -95,40 +68,18 @@ func (s *Store) ListWorkflows(ctx context.Context) ([]domain.Workflow, error) {
 }
 
 func (s *Store) SaveWorkflow(ctx context.Context, w domain.Workflow) (domain.Workflow, error) {
-	name, err := domain.NormalizeWorkflowName(w.Name)
+	w, err := store.NormalizeWorkflow(w)
 	if err != nil {
-		return domain.Workflow{}, fmt.Errorf("%w: %v", store.ErrInvalidInput, err)
+		return domain.Workflow{}, err
 	}
-	w.Name = name
-	w.Title = strings.TrimSpace(w.Title)
-	w.Body = strings.TrimSpace(w.Body)
-	if err := domain.ValidateWorkflow(w); err != nil {
-		return domain.Workflow{}, fmt.Errorf("%w: %v", store.ErrInvalidInput, err)
-	}
-
 	var saved domain.Workflow
 	err = s.withMutate(ctx, func(_ *domain.Board, now time.Time) (bool, error) {
 		list, err := s.readWorkflowsLocked()
 		if err != nil {
 			return false, err
 		}
-		entry := w
-		entry.UpdatedAt = now
-		replaced := false
-		for i := range list {
-			if list[i].Name == entry.Name {
-				if entry.Title == "" {
-					entry.Title = list[i].Title
-				}
-				list[i] = entry
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			list = append(list, entry)
-		}
-		if err := s.writeWorkflowsLocked(list); err != nil {
+		next, entry := store.UpsertWorkflow(list, w, now)
+		if err := s.writeWorkflowsLocked(next); err != nil {
 			return false, err
 		}
 		saved = entry
@@ -147,26 +98,10 @@ func (s *Store) DeleteWorkflow(ctx context.Context, name string) error {
 		if err != nil {
 			return false, err
 		}
-		next := make([]domain.Workflow, 0, len(list))
-		found := false
-		for _, w := range list {
-			if w.Name == clean {
-				found = true
-				continue
-			}
-			next = append(next, w)
-		}
-		if !found {
-			return false, fmt.Errorf("%w: workflow %q", store.ErrNotFound, clean)
-		}
-		if err := s.writeWorkflowsLocked(next); err != nil {
+		next, err := store.RemoveWorkflow(list, b, clean)
+		if err != nil {
 			return false, err
 		}
-		for i := range b.Columns {
-			if strings.EqualFold(strings.TrimSpace(b.Columns[i].Workflow), clean) {
-				b.Columns[i].Workflow = ""
-			}
-		}
-		return true, nil
+		return true, s.writeWorkflowsLocked(next)
 	})
 }

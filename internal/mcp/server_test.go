@@ -1883,8 +1883,11 @@ func TestColdAgentSchemasPopulated(t *testing.T) {
 			}
 		}
 		if name == "tabby_config" {
-			if _, ok := schema.Properties["approved"]; ok {
-				t.Errorf("tabby_config schema must not expose unused approved property")
+			if _, ok := schema.Properties["storage"]; !ok {
+				t.Errorf("tabby_config schema missing storage property")
+			}
+			if _, ok := schema.Properties["approved"]; !ok {
+				t.Errorf("tabby_config schema missing approved property")
 			}
 		}
 	}

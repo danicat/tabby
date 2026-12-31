@@ -208,10 +208,13 @@ function AppRoot(): JSX.Element {
         <SettingsModal
           open={settingsOpen}
           settings={tabby.settings}
+          storage={tabby.storage}
           board={tabby.board}
           workspaces={tabby.workspaces}
           onClose={() => setSettingsOpen(false)}
           onSaveSettings={tabby.handleSaveGlobalSettings}
+          onBackupNow={tabby.handleBackupNow}
+          onRestoreBackup={tabby.handleRestoreBackup}
           onNotify={tabby.notify}
         />
         <ConfirmDialog
@@ -229,6 +232,8 @@ function AppRoot(): JSX.Element {
         viewMode={viewMode}
         attentionCount={tabby.attention.length}
         showPrompts={Boolean(tabby.settings.show_prompts)}
+        enableGCSStorage={Boolean(tabby.settings.enable_gcs_storage)}
+        storage={tabby.storage}
         onChangeView={setViewMode}
         onOpenSettings={() => setSettingsOpen(true)}
       />
@@ -433,10 +438,13 @@ function AppRoot(): JSX.Element {
       <SettingsModal
         open={settingsOpen}
         settings={tabby.settings}
+        storage={tabby.storage}
         board={tabby.board}
         workspaces={tabby.workspaces}
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={tabby.handleSaveGlobalSettings}
+        onBackupNow={tabby.handleBackupNow}
+        onRestoreBackup={tabby.handleRestoreBackup}
         onNotify={tabby.notify}
       />
 

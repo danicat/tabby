@@ -40,10 +40,12 @@ func (s *Server) handleAppSync(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 	settingsRev := s.settingsRev.Load()
 	settingsChanged := in.SinceSettingsRevision == 0 || in.SinceSettingsRevision != settingsRev
 
+	storageStatus := s.storageStatus()
 	out := AppSyncOutput{
 		SettingsChanged:  settingsChanged,
 		SettingsRevision: settingsRev,
 		Backend:          s.backend.Name(),
+		Storage:          &storageStatus,
 	}
 	if settingsChanged {
 		settings, err := s.repo.GetSettings(ctx)
@@ -59,7 +61,9 @@ func (s *Server) handleAppSync(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 	}
 	out.Revision = rev
 	liveRuns := s.liveRuns()
-	if in.SinceRevision == 0 || in.SinceRevision != rev {
+	storageSwitchedAt := s.storageChangedAtSettingsRev.Load()
+	forceBoardReload := storageSwitchedAt > 0 && in.SinceSettingsRevision < storageSwitchedAt
+	if in.SinceRevision == 0 || in.SinceRevision != rev || forceBoardReload {
 		snap, err := s.loadBoardSnapshot(ctx)
 		if err != nil {
 			return toolErr[AppSyncOutput](err)

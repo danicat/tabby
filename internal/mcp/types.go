@@ -30,9 +30,18 @@ type Orchestrator interface {
 	CancelRun(ctx context.Context, cardID string) error
 }
 
+// StorageController exposes live storage status, reconfiguration, and GCS backup/restore actions.
+type StorageController interface {
+	Status() domain.StorageStatus
+	Configure(ctx context.Context, cfg domain.StorageConfig) (domain.StorageStatus, error)
+	BackupNow(ctx context.Context) (domain.StorageStatus, error)
+	RestoreBackup(ctx context.Context) (domain.StorageStatus, error)
+}
+
 // Config configures a Tabby MCP server.
 type Config struct {
 	Repo         store.Repository
+	Storage      StorageController
 	Backend      backend.Backend
 	Orchestrator Orchestrator
 	AppHTML      []byte
@@ -58,6 +67,7 @@ type OpenTabbyInput struct {
 
 type OpenTabbyOutput struct {
 	Backend          string                       `json:"backend"`
+	Storage          domain.StorageStatus         `json:"storage"`
 	Settings         domain.Settings              `json:"settings"`
 	Board            domain.Board                 `json:"board"`
 	Cards            []domain.CardSummary         `json:"cards"`
@@ -214,10 +224,13 @@ type NoteOutput struct {
 }
 
 type ConfigInput struct {
-	Action             string                   `json:"action" jsonschema:"Action to perform: get, update, health, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
+	Action             string                   `json:"action" jsonschema:"Action to perform: get, update, health, backup_now, restore_backup, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
 	Theme              string                   `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
 	ShowPrompts        *bool                    `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
 	MiniApps           *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan; all default to true)."`
+	EnableGCSStorage   *bool                    `json:"enable_gcs_storage,omitempty" jsonschema:"Enable (true) or disable (false, default) the optional Google Cloud Storage backup and remote board feature."`
+	Storage            *domain.StorageConfig    `json:"storage,omitempty" jsonschema:"Optional storage backend configuration for action update: {mode: local|backup|remote, bucket, prefix, endpoint}."`
+	Approved           bool                     `json:"approved,omitempty" jsonschema:"Set true only after explicit human approval when running destructive actions such as restore_backup."`
 	DefaultModel       *string         `json:"default_model,omitempty" jsonschema:"Default model identifier for automatic columns when action is update (pass empty string to clear)."`
 	WorkspaceRoots     *[]string       `json:"workspace_roots,omitempty" jsonschema:"List of local directory paths scanned for git workspaces when action is update."`
 	Locked             *bool           `json:"locked,omitempty" jsonschema:"Lock (true) or unlock (false) board layout reconfiguration (creating, deleting, or reordering columns) when action is update."`
@@ -247,6 +260,7 @@ type HealthStatus struct {
 
 type ConfigOutput struct {
 	OK               bool                          `json:"ok"`
+	Storage          *domain.StorageStatus         `json:"storage,omitempty"`
 	Settings         *domain.Settings              `json:"settings,omitempty"`
 	SettingsRevision uint64                        `json:"settings_revision,omitempty"`
 	Board            *domain.Board                 `json:"board,omitempty"`
@@ -272,6 +286,7 @@ type AppSyncOutput struct {
 	Revision         uint64                        `json:"revision"`
 	SettingsRevision uint64                        `json:"settings_revision"`
 	Backend          string                        `json:"backend"`
+	Storage          *domain.StorageStatus         `json:"storage,omitempty"`
 	Settings         *domain.Settings              `json:"settings,omitempty"`
 	Board            *domain.Board                 `json:"board,omitempty"`
 	Cards            *[]domain.CardSummary         `json:"cards,omitempty"`

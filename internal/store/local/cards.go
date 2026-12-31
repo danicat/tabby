@@ -12,8 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -22,16 +20,6 @@ import (
 	"github.com/danicat/tabby/internal/store"
 	"gopkg.in/yaml.v3"
 )
-
-func normalizeAuthor(a domain.Author) (domain.Author, error) {
-	if a == "" {
-		return domain.AuthorHuman, nil
-	}
-	if !domain.IsValidAuthor(a) {
-		return "", fmt.Errorf("%w: invalid author %q (must be human or agent)", store.ErrInvalidInput, a)
-	}
-	return a, nil
-}
 
 func (s *Store) safeCardPaths(cardID string) (mdPath, evPath string, err error) {
 	if !domain.IsSafePathSegment(cardID) {
@@ -86,8 +74,6 @@ func parseCard(raw []byte) (domain.Card, error) {
 	return c, nil
 }
 
-const maxEventLineBytes = 4 << 20 // 4 MiB max serialized JSONL event line
-
 func readEvents(evPath string) ([]domain.Event, error) {
 	f, err := os.Open(evPath)
 	if err != nil {
@@ -118,26 +104,6 @@ func readEvents(evPath string) ([]domain.Event, error) {
 	return out, nil
 }
 
-func prepareEventLine(ev domain.Event) (domain.Event, []byte, error) {
-	if ev.Timestamp.IsZero() {
-		ev.Timestamp = time.Now().UTC()
-	}
-	if ev.ID == "" {
-		ev.ID = fmt.Sprintf("%s-EV-%d-%s", ev.CardID, ev.Timestamp.UnixMicro(), randHex(3))
-	}
-	if !domain.IsValidAuthor(ev.Author) {
-		ev.Author = domain.AuthorHuman
-	}
-	line, err := json.Marshal(ev)
-	if err != nil {
-		return domain.Event{}, nil, err
-	}
-	if len(line) > maxEventLineBytes {
-		return domain.Event{}, nil, fmt.Errorf("%w: event exceeds %d byte limit", store.ErrInvalidInput, maxEventLineBytes)
-	}
-	return ev, line, nil
-}
-
 func writeEventLine(evPath string, line []byte) error {
 	f, err := os.OpenFile(evPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
@@ -155,7 +121,7 @@ func writeEventLine(evPath string, line []byte) error {
 }
 
 func appendEventFile(evPath string, ev domain.Event) (domain.Event, error) {
-	ev, line, err := prepareEventLine(ev)
+	ev, line, err := store.PrepareEventLine(ev)
 	if err != nil {
 		return domain.Event{}, err
 	}
@@ -179,7 +145,7 @@ func (s *Store) writeCardFileLocked(c domain.Card) (string, error) {
 
 func (s *Store) writeCardAndEvent(c *domain.Card, ev domain.Event) error {
 	ev.CardID = c.ID
-	written, line, err := prepareEventLine(ev)
+	written, line, err := store.PrepareEventLine(ev)
 	if err != nil {
 		return err
 	}
@@ -205,7 +171,7 @@ func (s *Store) removeCardLocked(b *domain.Board, cardID string) error {
 	}
 	_ = os.Remove(evPath)
 	_ = os.Remove(s.runDetailPath(cardID))
-	removeFromOrder(b.ColumnOrder, cardID)
+	store.RemoveFromOrder(b.ColumnOrder, cardID)
 	return nil
 }
 
@@ -252,84 +218,6 @@ func (s *Store) loadAllCardsLocked(withEvents bool) ([]domain.Card, error) {
 	return out, nil
 }
 
-func orderBoardCards(b domain.Board, cards []domain.Card) {
-	colPos := make(map[string]map[string]int, len(b.ColumnOrder))
-	for col, ids := range b.ColumnOrder {
-		m := make(map[string]int, len(ids))
-		for i, id := range ids {
-			m[id] = i + 1
-		}
-		colPos[col] = m
-	}
-	sort.Slice(cards, func(i, j int) bool {
-		if ci, cj := b.ColumnIndex(cards[i].Column), b.ColumnIndex(cards[j].Column); ci != cj {
-			return ci < cj
-		}
-		pi, pj := colPos[cards[i].Column][cards[i].ID], colPos[cards[j].Column][cards[j].ID]
-		if pi > 0 && pj > 0 && pi != pj {
-			return pi < pj
-		}
-		if (pi > 0) != (pj > 0) {
-			return pi > 0
-		}
-		return cards[i].ID < cards[j].ID
-	})
-	posByCol := make(map[string]int)
-	for i := range cards {
-		posByCol[cards[i].Column]++
-		cards[i].Position = posByCol[cards[i].Column]
-	}
-}
-
-func cardPosition(b domain.Board, col, cardID string) int {
-	if idx := slices.Index(b.ColumnOrder[col], cardID); idx >= 0 {
-		return idx + 1
-	}
-	return 0
-}
-
-func removeFromOrder(order map[string][]string, cardID string) {
-	for col, ids := range order {
-		if idx := slices.Index(ids, cardID); idx >= 0 {
-			order[col] = slices.Delete(ids, idx, idx+1)
-		}
-	}
-}
-
-func insertIntoOrder(order map[string][]string, col, cardID string, pos int) {
-	removeFromOrder(order, cardID)
-	ids := order[col]
-	if pos <= 0 || pos > len(ids)+1 {
-		order[col] = append(ids, cardID)
-		return
-	}
-	order[col] = slices.Insert(ids, pos-1, cardID)
-}
-
-func checkLeaseGuard(c domain.Card, override bool, now time.Time) error {
-	if !override && c.ActiveRun.IsActive(now) {
-		return fmt.Errorf("%w: card %s is claimed by run %s", store.ErrLeaseActive, c.ID, c.ActiveRun.RunID)
-	}
-	return nil
-}
-
-func matchesQuery(c domain.Card, q string) bool {
-	if q == "" {
-		return true
-	}
-	for _, field := range []string{c.ID, c.Title, c.Description, c.EnvPath()} {
-		if strings.Contains(strings.ToLower(field), q) {
-			return true
-		}
-	}
-	for _, t := range c.Tags {
-		if strings.Contains(strings.ToLower(t), q) {
-			return true
-		}
-	}
-	return false
-}
-
 func hydrateBlockedBySlice(b domain.Board, all []domain.Card, target []domain.Card) {
 	marksDone := b.MarksDoneSet()
 	byID := make(map[string]domain.Card, len(all))
@@ -372,59 +260,9 @@ func (s *Store) ListCards(ctx context.Context, f domain.CardFilter) ([]domain.Ca
 		if err != nil {
 			return err
 		}
-		orderBoardCards(b, cards)
+		store.OrderBoardCards(b, cards)
 		hydrateBlockedBySlice(b, cards, cards)
-		q := strings.ToLower(strings.TrimSpace(f.Query))
-		archMode := strings.ToLower(strings.TrimSpace(f.Archived))
-		if archMode == "" {
-			archMode = "exclude"
-		}
-		var matched []domain.Card
-		for _, c := range cards {
-			switch archMode {
-			case "only":
-				if !c.Archived {
-					continue
-				}
-			case "include":
-			default:
-				if c.Archived {
-					continue
-				}
-			}
-			if (f.Column != "" && c.Column != f.Column) || (f.Tag != "" && !domain.HasTag(c.Tags, f.Tag)) || !matchesQuery(c, q) {
-				continue
-			}
-			matched = append(matched, c)
-		}
-		if archMode == "only" {
-			sort.Slice(matched, func(i, j int) bool {
-				ti, tj := matched[i].UpdatedAt, matched[j].UpdatedAt
-				if matched[i].ArchivedAt != nil {
-					ti = *matched[i].ArchivedAt
-				}
-				if matched[j].ArchivedAt != nil {
-					tj = *matched[j].ArchivedAt
-				}
-				if !ti.Equal(tj) {
-					return ti.After(tj)
-				}
-				return matched[i].ID > matched[j].ID
-			})
-		}
-		for _, c := range matched {
-			out = append(out, c.Summary())
-		}
-		if f.Offset > 0 {
-			if f.Offset >= len(out) {
-				out = []domain.CardSummary{}
-				return nil
-			}
-			out = out[f.Offset:]
-		}
-		if f.Limit > 0 && f.Limit < len(out) {
-			out = out[:f.Limit]
-		}
+		out = store.FilterCardSummaries(cards, f)
 		return nil
 	})
 	return out, err
@@ -447,7 +285,7 @@ func (s *Store) ListFullCards(ctx context.Context) ([]domain.Card, error) {
 				active = append(active, c)
 			}
 		}
-		orderBoardCards(b, active)
+		store.OrderBoardCards(b, active)
 		hydrateBlockedBySlice(b, all, active)
 		out = active
 		return nil
@@ -468,19 +306,7 @@ func (s *Store) ListArchivedFullCards(ctx context.Context) ([]domain.Card, error
 				archived = append(archived, c)
 			}
 		}
-		sort.Slice(archived, func(i, j int) bool {
-			ti, tj := archived[i].UpdatedAt, archived[j].UpdatedAt
-			if archived[i].ArchivedAt != nil {
-				ti = *archived[i].ArchivedAt
-			}
-			if archived[j].ArchivedAt != nil {
-				tj = *archived[j].ArchivedAt
-			}
-			if !ti.Equal(tj) {
-				return ti.After(tj)
-			}
-			return archived[i].ID > archived[j].ID
-		})
+		store.SortArchivedCards(archived)
 		out = archived
 		return nil
 	})
@@ -498,7 +324,7 @@ func (s *Store) GetCard(ctx context.Context, cardID string) (domain.Card, error)
 		if err != nil {
 			return err
 		}
-		c.Position = cardPosition(b, c.Column, c.ID)
+		c.Position = store.CardPosition(b, c.Column, c.ID)
 		s.hydrateSingleBlockedByLocked(b, &c)
 		out = c
 		return nil
@@ -511,7 +337,7 @@ func (s *Store) CreateCard(ctx context.Context, in domain.CreateCard) (domain.Ca
 	if title == "" {
 		return domain.Card{}, fmt.Errorf("%w: title is required", store.ErrInvalidInput)
 	}
-	author, err := normalizeAuthor(in.Author)
+	author, err := store.NormalizeAuthor(in.Author)
 	if err != nil {
 		return domain.Card{}, err
 	}
@@ -528,15 +354,9 @@ func (s *Store) CreateCard(ctx context.Context, in domain.CreateCard) (domain.Ca
 		if col.RequiresApproval && author == domain.AuthorAgent && !in.Approved {
 			return false, fmt.Errorf("%w: column %q requires approved=true for agent moves", store.ErrApprovalRequired, col.ID)
 		}
-		env, err := domain.NormalizeEnvironment(in.Environment)
+		env, err := store.ValidateCardEnvironment(in.Environment, b.WorkspaceRoots)
 		if err != nil {
-			return false, fmt.Errorf("%w: %v", store.ErrInvalidInput, err)
-		}
-		if env != nil && !domain.IsWorkspaceAllowed(env.Path, b.WorkspaceRoots) {
-			if len(b.WorkspaceRoots) == 0 {
-				return false, fmt.Errorf("%w: cannot assign environment %q because no workspace roots are configured yet; add a workspace root in Settings first", store.ErrInvalidInput, env.Path)
-			}
-			return false, fmt.Errorf("%w: environment path %q is outside configured workspace_roots", store.ErrInvalidInput, env.Path)
+			return false, err
 		}
 		deps := domain.NormalizeCardIDs(in.DependsOn)
 		nextID := fmt.Sprintf("T-%04d", b.NextCardNum+1)
@@ -564,8 +384,8 @@ func (s *Store) CreateCard(ctx context.Context, in domain.CreateCard) (domain.Ca
 		if err := s.writeCardAndEvent(&c, domain.Event{Author: author, Kind: "created", Timestamp: now, ToCol: c.Column}); err != nil {
 			return false, err
 		}
-		insertIntoOrder(b.ColumnOrder, c.Column, c.ID, in.Position)
-		c.Position = cardPosition(*b, c.Column, c.ID)
+		store.InsertIntoOrder(b.ColumnOrder, c.Column, c.ID, in.Position)
+		c.Position = store.CardPosition(*b, c.Column, c.ID)
 		s.hydrateSingleBlockedByLocked(*b, &c)
 		created = c
 		return true, nil
@@ -574,7 +394,7 @@ func (s *Store) CreateCard(ctx context.Context, in domain.CreateCard) (domain.Ca
 }
 
 func (s *Store) UpdateCard(ctx context.Context, in domain.UpdateCard) (domain.Card, error) {
-	author, err := normalizeAuthor(in.Author)
+	author, err := store.NormalizeAuthor(in.Author)
 	if err != nil {
 		return domain.Card{}, err
 	}
@@ -584,7 +404,7 @@ func (s *Store) UpdateCard(ctx context.Context, in domain.UpdateCard) (domain.Ca
 		if err != nil {
 			return false, err
 		}
-		if err := checkLeaseGuard(c, in.OverrideLease, now); err != nil {
+		if err := store.CheckLeaseGuard(c, in.OverrideLease, now); err != nil {
 			return false, err
 		}
 		if in.BaseRevision != nil && *in.BaseRevision != c.Revision {
@@ -599,15 +419,9 @@ func (s *Store) UpdateCard(ctx context.Context, in domain.UpdateCard) (domain.Ca
 			c.Description = strings.TrimSpace(*in.Description)
 		}
 		if in.Environment != nil {
-			env, err := domain.NormalizeEnvironment(in.Environment)
+			env, err := store.ValidateCardEnvironment(in.Environment, b.WorkspaceRoots)
 			if err != nil {
-				return false, fmt.Errorf("%w: %v", store.ErrInvalidInput, err)
-			}
-			if env != nil && !domain.IsWorkspaceAllowed(env.Path, b.WorkspaceRoots) {
-				if len(b.WorkspaceRoots) == 0 {
-					return false, fmt.Errorf("%w: cannot assign environment %q because no workspace roots are configured yet; add a workspace root in Settings first", store.ErrInvalidInput, env.Path)
-				}
-				return false, fmt.Errorf("%w: environment path %q is outside configured workspace_roots", store.ErrInvalidInput, env.Path)
+				return false, err
 			}
 			c.Environment = env
 		}
@@ -644,7 +458,7 @@ func (s *Store) UpdateCard(ctx context.Context, in domain.UpdateCard) (domain.Ca
 		if err := s.writeCardAndEvent(&c, domain.Event{Author: author, Kind: "updated", Timestamp: now, FactStrip: in.FactStrip}); err != nil {
 			return false, err
 		}
-		c.Position = cardPosition(*b, c.Column, c.ID)
+		c.Position = store.CardPosition(*b, c.Column, c.ID)
 		s.hydrateSingleBlockedByLocked(*b, &c)
 		updated = c
 		return true, nil
@@ -657,7 +471,7 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 	if len(ids) == 0 {
 		return nil, fmt.Errorf("%w: card_ids is required", store.ErrInvalidInput)
 	}
-	author, err := normalizeAuthor(in.Author)
+	author, err := store.NormalizeAuthor(in.Author)
 	if err != nil {
 		return nil, err
 	}
@@ -677,7 +491,7 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 			if err != nil {
 				return false, err
 			}
-			if err := checkLeaseGuard(c, in.OverrideLease, now); err != nil {
+			if err := store.CheckLeaseGuard(c, in.OverrideLease, now); err != nil {
 				return false, err
 			}
 			loaded = append(loaded, c)
@@ -690,7 +504,7 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 			if fromCol != target.ID && author == domain.AuthorAgent && (fromIdx > toIdx || (fromDef != nil && fromDef.RejectTo == target.ID)) {
 				kind = "bounced"
 			}
-			if _, _, err := prepareEventLine(domain.Event{
+			if _, _, err := store.PrepareEventLine(domain.Event{
 				CardID: c.ID, Author: author, Kind: kind, Timestamp: now, FromCol: fromCol, ToCol: target.ID,
 				Body: reason, Media: in.Media, FactStrip: in.FactStrip,
 			}); err != nil {
@@ -733,10 +547,10 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 			if pos > 0 {
 				pos += i
 			}
-			insertIntoOrder(b.ColumnOrder, target.ID, c.ID, pos)
+			store.InsertIntoOrder(b.ColumnOrder, target.ID, c.ID, pos)
 		}
 		for i := range loaded {
-			loaded[i].Position = cardPosition(*b, loaded[i].Column, loaded[i].ID)
+			loaded[i].Position = store.CardPosition(*b, loaded[i].Column, loaded[i].ID)
 		}
 		moved = loaded
 		return true, nil
@@ -746,9 +560,6 @@ func (s *Store) MoveCards(ctx context.Context, in domain.MoveCards) ([]domain.Ca
 
 func (s *Store) ReorderColumn(ctx context.Context, colID string, cardIDs []string) error {
 	return s.withMutate(ctx, func(b *domain.Board, _ time.Time) (bool, error) {
-		if b.FindColumn(colID) == nil {
-			return false, fmt.Errorf("%w: column %q not found", store.ErrInvalidInput, colID)
-		}
 		cards, err := s.loadAllCardsLocked(false)
 		if err != nil {
 			return false, err
@@ -759,32 +570,7 @@ func (s *Store) ReorderColumn(ctx context.Context, colID string, cardIDs []strin
 				inCol[c.ID] = true
 			}
 		}
-		ordered := make([]string, 0, len(inCol))
-		seen := make(map[string]bool, len(cardIDs))
-		for _, id := range cardIDs {
-			if !inCol[id] {
-				return false, fmt.Errorf("%w: card %s not in column %q", store.ErrInvalidInput, id, colID)
-			}
-			if !seen[id] {
-				seen[id] = true
-				ordered = append(ordered, id)
-			}
-		}
-		for _, id := range b.ColumnOrder[colID] {
-			if inCol[id] && !seen[id] {
-				seen[id] = true
-				ordered = append(ordered, id)
-			}
-		}
-		var rest []string
-		for id := range inCol {
-			if !seen[id] {
-				rest = append(rest, id)
-			}
-		}
-		sort.Strings(rest)
-		b.ColumnOrder[colID] = append(ordered, rest...)
-		return true, nil
+		return true, store.ReorderColumnOrder(b, colID, inCol, cardIDs)
 	})
 }
 
@@ -802,17 +588,13 @@ func rewriteEventsFile(evPath string, events []domain.Event) error {
 }
 
 func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []string, author domain.Author, overrideLease bool) (domain.Card, int, error) {
-	normAuthor, err := normalizeAuthor(author)
+	normAuthor, err := store.NormalizeAuthor(author)
 	if err != nil {
 		return domain.Card{}, 0, err
 	}
 	targets := domain.DedupeStrings(blobIDs)
 	if len(targets) == 0 {
 		return domain.Card{}, 0, fmt.Errorf("%w: at least one media blob_id is required", store.ErrInvalidInput)
-	}
-	targetSet := make(map[string]struct{}, len(targets))
-	for _, id := range targets {
-		targetSet[id] = struct{}{}
 	}
 
 	var updated domain.Card
@@ -822,62 +604,14 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 		if err != nil {
 			return false, err
 		}
-		if err := checkLeaseGuard(c, overrideLease, now); err != nil {
+		if err := store.CheckLeaseGuard(c, overrideLease, now); err != nil {
 			return false, err
 		}
-
-		removedBlobs := make(map[string]string)
-		filterMedia := func(items []domain.MediaRef) []domain.MediaRef {
-			out := make([]domain.MediaRef, 0, len(items))
-			for _, m := range items {
-				if _, drop := targetSet[m.BlobID]; drop {
-					if _, seen := removedBlobs[m.BlobID]; !seen {
-						name := strings.TrimSpace(m.FileName)
-						if name == "" {
-							name = m.BlobID
-						}
-						removedBlobs[m.BlobID] = name
-					}
-					continue
-				}
-				out = append(out, m)
-			}
-			return out
-		}
-
-		nextCardMedia := filterMedia(c.Media)
-		for i := range c.Events {
-			if len(c.Events[i].Media) == 0 {
-				continue
-			}
-			if filtered := filterMedia(c.Events[i].Media); len(filtered) != len(c.Events[i].Media) {
-				c.Events[i].Media = filtered
-			}
-		}
-
-		if len(removedBlobs) == 0 {
-			return false, fmt.Errorf("%w: none of the specified attachments exist on card %s", store.ErrNotFound, cardID)
-		}
-
-		removedNames := make([]string, 0, len(removedBlobs))
-		for _, id := range targets {
-			if name, ok := removedBlobs[id]; ok {
-				removedNames = append(removedNames, name)
-			}
-		}
-		auditEv, _, err := prepareEventLine(domain.Event{
-			CardID:    c.ID,
-			Author:    normAuthor,
-			Kind:      "media_removed",
-			Timestamp: now,
-			Body:      fmt.Sprintf("Removed %d attachment(s): %s", len(removedBlobs), strings.Join(removedNames, ", ")),
-		})
+		auditEv, count, err := store.RemoveCardMediaEntries(&c, targets, normAuthor, now)
 		if err != nil {
 			return false, err
 		}
 		c.Events = append(c.Events, auditEv)
-
-		c.Media = nextCardMedia
 		c.Revision = b.Revision
 		c.UpdatedAt = now
 		evPath, err := s.writeCardFileLocked(c)
@@ -888,17 +622,17 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 			return false, err
 		}
 		domain.HydrateCard(&c)
-		c.Position = cardPosition(*b, c.Column, c.ID)
+		c.Position = store.CardPosition(*b, c.Column, c.ID)
 		s.hydrateSingleBlockedByLocked(*b, &c)
 		updated = c
-		removedCount = len(removedBlobs)
+		removedCount = count
 		return true, nil
 	})
 	return updated, removedCount, err
 }
 
 func (s *Store) ArchiveCard(ctx context.Context, cardID string, outcome domain.ArchiveOutcome, reason string, author domain.Author) (domain.Card, error) {
-	normAuthor, err := normalizeAuthor(author)
+	normAuthor, err := store.NormalizeAuthor(author)
 	if err != nil {
 		return domain.Card{}, err
 	}
@@ -908,7 +642,7 @@ func (s *Store) ArchiveCard(ctx context.Context, cardID string, outcome domain.A
 		if err != nil {
 			return false, err
 		}
-		if err := checkLeaseGuard(c, false, now); err != nil {
+		if err := store.CheckLeaseGuard(c, false, now); err != nil {
 			return false, err
 		}
 		col := b.FindColumn(c.Column)
@@ -926,7 +660,7 @@ func (s *Store) ArchiveCard(ctx context.Context, cardID string, outcome domain.A
 		c.ArchiveOutcome = normOutcome
 		c.Revision = b.Revision
 		c.UpdatedAt = now
-		removeFromOrder(b.ColumnOrder, c.ID)
+		store.RemoveFromOrder(b.ColumnOrder, c.ID)
 		body := strings.TrimSpace(reason)
 		if body == "" {
 			body = fmt.Sprintf("Archived as %s.", normOutcome)
@@ -949,7 +683,7 @@ func (s *Store) ArchiveCard(ctx context.Context, cardID string, outcome domain.A
 }
 
 func (s *Store) UnarchiveCard(ctx context.Context, cardID, toColumn string, author domain.Author) (domain.Card, error) {
-	normAuthor, err := normalizeAuthor(author)
+	normAuthor, err := store.NormalizeAuthor(author)
 	if err != nil {
 		return domain.Card{}, err
 	}
@@ -983,7 +717,7 @@ func (s *Store) UnarchiveCard(ctx context.Context, cardID, toColumn string, auth
 		c.Column = target.ID
 		c.Revision = b.Revision
 		c.UpdatedAt = now
-		insertIntoOrder(b.ColumnOrder, target.ID, c.ID, 0)
+		store.InsertIntoOrder(b.ColumnOrder, target.ID, c.ID, 0)
 		if err := s.writeCardAndEvent(&c, domain.Event{
 			Author:    normAuthor,
 			Kind:      "unarchived",
@@ -992,7 +726,7 @@ func (s *Store) UnarchiveCard(ctx context.Context, cardID, toColumn string, auth
 		}); err != nil {
 			return false, err
 		}
-		c.Position = cardPosition(*b, target.ID, c.ID)
+		c.Position = store.CardPosition(*b, target.ID, c.ID)
 		s.hydrateSingleBlockedByLocked(*b, &c)
 		restored = c
 		return true, nil
@@ -1001,7 +735,7 @@ func (s *Store) UnarchiveCard(ctx context.Context, cardID, toColumn string, auth
 }
 
 func (s *Store) ArchiveColumn(ctx context.Context, colID string, author domain.Author) (int, error) {
-	normAuthor, err := normalizeAuthor(author)
+	normAuthor, err := store.NormalizeAuthor(author)
 	if err != nil {
 		return 0, err
 	}
@@ -1026,7 +760,7 @@ func (s *Store) ArchiveColumn(ctx context.Context, colID string, author domain.A
 			c.ArchiveOutcome = domain.ArchiveCompleted
 			c.Revision = b.Revision
 			c.UpdatedAt = now
-			removeFromOrder(b.ColumnOrder, c.ID)
+			store.RemoveFromOrder(b.ColumnOrder, c.ID)
 			if err := s.writeCardAndEvent(c, domain.Event{
 				Author:    normAuthor,
 				Kind:      "archived",
@@ -1049,7 +783,7 @@ func (s *Store) DeleteCard(ctx context.Context, cardID string) error {
 		if err != nil {
 			return false, err
 		}
-		if err := checkLeaseGuard(c, false, now); err != nil {
+		if err := store.CheckLeaseGuard(c, false, now); err != nil {
 			return false, err
 		}
 		return true, s.removeCardLocked(b, cardID)
@@ -1082,7 +816,7 @@ func (s *Store) ClearColumn(ctx context.Context, colID string) (int, error) {
 }
 
 func (s *Store) AppendEvent(ctx context.Context, cardID string, ev domain.Event) (domain.Event, error) {
-	author, err := normalizeAuthor(ev.Author)
+	author, err := store.NormalizeAuthor(ev.Author)
 	if err != nil {
 		return domain.Event{}, err
 	}
@@ -1137,7 +871,7 @@ func (s *Store) ClaimCard(ctx context.Context, cardID string, lease domain.RunLe
 		}); err != nil {
 			return false, err
 		}
-		c.Position = cardPosition(*b, c.Column, c.ID)
+		c.Position = store.CardPosition(*b, c.Column, c.ID)
 		out = c
 		return true, nil
 	})
@@ -1148,7 +882,7 @@ func (s *Store) SetLeaseBackendRunID(ctx context.Context, cardID, leaseRunID, ba
 	if strings.TrimSpace(leaseRunID) == "" || strings.TrimSpace(backendRunID) == "" {
 		return fmt.Errorf("%w: lease_run_id and backend_run_id are required", store.ErrInvalidInput)
 	}
-	return s.withLock(ctx, true, func() error {
+	err := s.withLock(ctx, true, func() error {
 		c, err := s.readCardLocked(cardID, false)
 		if err != nil {
 			return err
@@ -1160,6 +894,10 @@ func (s *Store) SetLeaseBackendRunID(ctx context.Context, cardID, leaseRunID, ba
 		_, err = s.writeCardFileLocked(c)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return s.notifyMutated(ctx)
 }
 
 func (s *Store) ReleaseClaim(ctx context.Context, cardID, runID string) (domain.Card, error) {
@@ -1170,7 +908,7 @@ func (s *Store) ReleaseClaim(ctx context.Context, cardID, runID string) (domain.
 			return false, err
 		}
 		if c.ActiveRun == nil {
-			c.Position = cardPosition(*b, c.Column, c.ID)
+			c.Position = store.CardPosition(*b, c.Column, c.ID)
 			out = c
 			return false, nil
 		}
@@ -1184,7 +922,7 @@ func (s *Store) ReleaseClaim(ctx context.Context, cardID, runID string) (domain.
 		}); err != nil {
 			return false, err
 		}
-		c.Position = cardPosition(*b, c.Column, c.ID)
+		c.Position = store.CardPosition(*b, c.Column, c.ID)
 		out = c
 		return true, nil
 	})

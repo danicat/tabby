@@ -345,3 +345,57 @@ func TestWrapHTTPHandlerAuthAndCrossOriginProtection(t *testing.T) {
 		}
 	})
 }
+
+
+func TestOpenRepositoryLocalDefaultAndGCSFlagValidation(t *testing.T) {
+	ctx := t.Context()
+
+	// Zero-config default uses local filesystem storage.
+	dir := t.TempDir()
+	repo, err := openRepository(ctx, storageOptions{
+		DataDir:      dir,
+		SettingsPath: filepath.Join(dir, "settings.json"),
+	})
+	if err != nil {
+		t.Fatalf("default openRepository failed: %v", err)
+	}
+	if rev, err := repo.Revision(ctx); err != nil || rev != 1 {
+		t.Fatalf("default local repo Revision = %d, err=%v", rev, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "board.yaml")); err != nil {
+		t.Fatalf("expected local board.yaml in zero-config default: %v", err)
+	}
+
+	// Missing bucket fails fast for backup and remote modes.
+	for _, mode := range []string{"backup", "remote"} {
+		if _, err := openRepository(ctx, storageOptions{
+			Mode:         mode,
+			DataDir:      t.TempDir(),
+			SettingsPath: filepath.Join(t.TempDir(), "settings.json"),
+		}); err == nil || !strings.Contains(err.Error(), "gcs-bucket") {
+			t.Fatalf("openRepository(mode=%s without bucket) = %v, want gcs-bucket error", mode, err)
+		}
+	}
+
+	// Invalid storage mode fails fast.
+	if _, err := openRepository(ctx, storageOptions{
+		Mode:         "firestore",
+		DataDir:      t.TempDir(),
+		SettingsPath: filepath.Join(t.TempDir(), "settings.json"),
+	}); err == nil || !strings.Contains(err.Error(), "invalid storage-mode") {
+		t.Fatalf("openRepository(invalid mode) = %v, want invalid storage-mode error", err)
+	}
+
+	// --gcs-restore outside backup mode must fail fast instead of being silently ignored.
+	for _, mode := range []string{"", "local", "remote"} {
+		if _, err := openRepository(ctx, storageOptions{
+			Mode:         mode,
+			DataDir:      t.TempDir(),
+			SettingsPath: filepath.Join(t.TempDir(), "settings.json"),
+			GCSBucket:    "my-bucket",
+			GCSRestore:   true,
+		}); err == nil || !strings.Contains(err.Error(), "--gcs-restore") {
+			t.Fatalf("openRepository(mode=%q, GCSRestore=true) = %v, want --gcs-restore error", mode, err)
+		}
+	}
+}

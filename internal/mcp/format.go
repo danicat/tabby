@@ -320,6 +320,7 @@ func formatRunsQueryText(liveRuns []domain.LiveRun, logText string) string {
 func formatConfigGetText(
 	settings domain.Settings,
 	settingsRev uint64,
+	storage domain.StorageStatus,
 	b domain.Board,
 	workspaces []domain.DiscoveredWorkspace,
 	workflows []domain.Workflow,
@@ -331,6 +332,18 @@ func formatConfigGetText(
 	fmt.Fprintf(&sb, "Theme: %s\n", dashIfEmpty(settings.Theme))
 	fmt.Fprintf(&sb, "Show Prompts tab: %t\n", settings.ShowPrompts)
 	fmt.Fprintf(&sb, "Inline mini-apps: %s\n", formatMiniAppsSummary(settings))
+	fmt.Fprintf(&sb, "Google Cloud Storage enabled: %t\n", settings.EnableGCSStorage)
+	if storage.Mode == domain.StorageModeBackup || storage.Mode == domain.StorageModeRemote {
+		fmt.Fprintf(&sb, "Storage: %s (gs://%s/%s, status: %s)\n", storage.Mode, storage.Bucket, storage.Prefix, dashIfEmpty(storage.SyncState))
+		if storage.LastSyncedAt != nil {
+			fmt.Fprintf(&sb, "Last synced: %s\n", formatTime(*storage.LastSyncedAt))
+		}
+		if storage.LastError != "" {
+			fmt.Fprintf(&sb, "Storage error: %s\n", storage.LastError)
+		}
+	} else {
+		fmt.Fprintf(&sb, "Storage: %s\n", dashIfEmpty(string(storage.Mode)))
+	}
 	fmt.Fprintf(&sb, "Default model: %s\n", dashIfEmpty(b.DefaultModel))
 	if len(b.WorkspaceRoots) == 0 {
 		sb.WriteString("Workspace roots: (none)\n")

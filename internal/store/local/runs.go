@@ -31,12 +31,16 @@ func (s *Store) SaveRunDetail(ctx context.Context, detail domain.RunDetail) erro
 	if err != nil {
 		return fmt.Errorf("marshal run detail: %w", err)
 	}
-	return s.withLock(ctx, true, func() error {
+	err = s.withLock(ctx, true, func() error {
 		if err := os.MkdirAll(filepath.Join(s.dataDir, "runs"), 0o755); err != nil {
 			return fmt.Errorf("create runs directory: %w", err)
 		}
 		return pathguard.WriteFileAtomic(s.runDetailPath(cardID), raw, 0o644)
 	})
+	if err != nil {
+		return err
+	}
+	return s.notifyMutated(ctx)
 }
 
 // GetRunDetail loads the persisted latest run detail for cardID.

@@ -43,6 +43,8 @@ import {
   type QueryRunsPayload,
   type ReviewPayload,
   type Settings,
+  type StorageConfig,
+  type StorageStatus,
   type TagDef,
   type ThemePreference,
   type Workflow,
@@ -53,6 +55,11 @@ const SYNC_INTERVAL_MS = 3000;
 function normalizeTheme(raw?: string): ThemePreference {
   if (raw === 'light' || raw === 'dark') return raw;
   return 'system';
+}
+
+function storageIdentity(st?: StorageStatus): string {
+  if (!st) return 'local|||';
+  return `${st.mode}|${st.bucket ?? ''}|${st.prefix ?? ''}|${st.endpoint ?? ''}`;
 }
 
 function resolveRejectTarget(board: Board, fromColId: string): Column | null {
@@ -85,6 +92,10 @@ export function useTabbyBoard({
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const [settings, setSettings] = useState<Settings>({ theme: 'system' });
+  const [storage, setStorage] = useState<StorageStatus>({
+    mode: 'local',
+    sync_state: 'local',
+  });
   const [planPayload, setPlanPayload] = useState<PlanPayload | null>(null);
   const [reviewPayload, setReviewPayload] = useState<ReviewPayload | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
@@ -111,6 +122,7 @@ export function useTabbyBoard({
   const editingRef = useRef(false);
   const revisionRef = useRef(0);
   const settingsRevRef = useRef(0);
+  const storageKeyRef = useRef('local|||');
   const receivedBootRef = useRef(false);
   const planPayloadRef = useRef<PlanPayload | null>(null);
   const reviewPayloadRef = useRef<ReviewPayload | null>(null);
@@ -130,6 +142,10 @@ export function useTabbyBoard({
     const nextSettings = payload.settings ?? { theme: 'system' };
     setSettings(nextSettings);
     clientRef.current?.applyTheme(normalizeTheme(nextSettings.theme));
+    if (payload.storage) {
+      setStorage(payload.storage);
+      storageKeyRef.current = storageIdentity(payload.storage);
+    }
 
     setBoard(payload.board ?? null);
     setCards(payload.cards ?? []);
@@ -268,6 +284,16 @@ export function useTabbyBoard({
         since_settings_revision: 0,
       });
       setSyncError(null);
+      if (res.storage) {
+        const nextKey = storageIdentity(res.storage);
+        if (nextKey !== storageKeyRef.current) {
+          storageKeyRef.current = nextKey;
+          setSelectedCardId(null);
+          setSelectedCard(null);
+          setArchivedCards([]);
+        }
+        setStorage(res.storage);
+      }
       if (res.settings) {
         setSettings(res.settings);
         client.applyTheme(normalizeTheme(res.settings.theme));
@@ -306,6 +332,16 @@ export function useTabbyBoard({
         since_settings_revision: settingsRevRef.current,
       });
       setSyncError(null);
+      if (res.storage) {
+        const nextKey = storageIdentity(res.storage);
+        if (nextKey !== storageKeyRef.current) {
+          storageKeyRef.current = nextKey;
+          setSelectedCardId(null);
+          setSelectedCard(null);
+          setArchivedCards([]);
+        }
+        setStorage(res.storage);
+      }
       if (res.settings_changed && res.settings) {
         setSettings(res.settings);
         client.applyTheme(normalizeTheme(res.settings.theme));
@@ -323,7 +359,12 @@ export function useTabbyBoard({
         if (res.live_runs) setLiveRuns(res.live_runs);
         revisionRef.current = res.revision;
         if (selectedCardId && !editingRef.current) {
-          void loadCardDetail(selectedCardId);
+          if (res.cards && !res.cards.some((c) => c.id === selectedCardId)) {
+            setSelectedCardId(null);
+            setSelectedCard(null);
+          } else {
+            void loadCardDetail(selectedCardId);
+          }
         }
       } else if (res.live_runs) {
         setLiveRuns(res.live_runs);
@@ -653,31 +694,113 @@ export function useTabbyBoard({
     theme: ThemePreference;
     show_prompts: boolean;
     mini_apps: MiniAppsSettings;
-    default_model: string;
-    workspace_roots: string[];
+    enable_gcs_storage: boolean;
+    default_model?: string;
+    workspace_roots?: string[];
+    storage?: StorageConfig;
   }) => {
     const client = clientRef.current;
     if (!client) return;
     const nextTheme = normalizeTheme(patch.theme);
-    const res = await client.config({
-      action: 'update',
-      theme: nextTheme,
-      show_prompts: patch.show_prompts,
-      mini_apps: patch.mini_apps,
-      default_model: patch.default_model,
-      workspace_roots: patch.workspace_roots,
-    });
-    if (res.settings) {
-      setSettings(res.settings);
-      client.applyTheme(normalizeTheme(res.settings.theme));
+    const hasBoardPatch =
+      patch.default_model !== undefined || patch.workspace_roots !== undefined;
+
+    const applyConfigResult = (res: Awaited<ReturnType<TabbyClient['config']>>) => {
+      if (res.storage) {
+        storageKeyRef.current = storageIdentity(res.storage);
+        setStorage(res.storage);
+      }
+      if (res.settings) {
+        setSettings(res.settings);
+        client.applyTheme(normalizeTheme(res.settings.theme));
+      } else {
+        client.applyTheme(nextTheme);
+      }
+      if (res.settings_revision) settingsRevRef.current = res.settings_revision;
+      if (res.board) setBoard(res.board);
+      if (res.workspaces) setWorkspaces(res.workspaces);
+    };
+
+    if (patch.storage && hasBoardPatch) {
+      const storageRes = await client.config({
+        action: 'update',
+        theme: nextTheme,
+        show_prompts: patch.show_prompts,
+        mini_apps: patch.mini_apps,
+        enable_gcs_storage: patch.enable_gcs_storage,
+        storage: patch.storage,
+      });
+      setSelectedCardId(null);
+      setSelectedCard(null);
+      setArchivedCards([]);
+      applyConfigResult(storageRes);
+
+      const boardRes = await client.config({
+        action: 'update',
+        default_model: patch.default_model,
+        workspace_roots: patch.workspace_roots,
+      });
+      applyConfigResult(boardRes);
     } else {
-      client.applyTheme(nextTheme);
+      const res = await client.config({
+        action: 'update',
+        theme: nextTheme,
+        show_prompts: patch.show_prompts,
+        mini_apps: patch.mini_apps,
+        enable_gcs_storage: patch.enable_gcs_storage,
+        default_model: patch.default_model,
+        workspace_roots: patch.workspace_roots,
+        storage: patch.storage,
+      });
+      if (patch.storage) {
+        setSelectedCardId(null);
+        setSelectedCard(null);
+        setArchivedCards([]);
+      }
+      applyConfigResult(res);
     }
-    if (res.settings_revision) settingsRevRef.current = res.settings_revision;
-    if (res.board) setBoard(res.board);
-    if (res.workspaces) setWorkspaces(res.workspaces);
     notify('success', 'Settings saved.');
     await refreshBoard();
+  };
+
+  const handleBackupNow = async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    const res = await client.backupNow();
+    if (res.storage) setStorage(res.storage);
+    notify('success', 'Backed up board state to Google Cloud Storage.');
+  };
+
+  const handleRestoreBackup = () => {
+    const client = clientRef.current;
+    if (!client) return;
+    const target = storage.bucket
+      ? `gs://${storage.bucket}/${storage.prefix || 'tabby'}`
+      : 'Google Cloud Storage';
+    onRequestConfirm({
+      title: 'Restore from Google Cloud Storage?',
+      message: `Replace local Tabby board files with the latest backup from ${target}? Any unbacked local changes will be overwritten.`,
+      confirmLabel: 'Restore backup',
+      tone: 'danger',
+      onConfirm: async () => {
+        const res = await client.restoreBackup();
+        setSelectedCardId(null);
+        setSelectedCard(null);
+        setArchivedCards([]);
+        if (res.storage) {
+          storageKeyRef.current = storageIdentity(res.storage);
+          setStorage(res.storage);
+        }
+        if (res.settings) {
+          setSettings(res.settings);
+          client.applyTheme(normalizeTheme(res.settings.theme));
+        }
+        if (res.settings_revision) settingsRevRef.current = res.settings_revision;
+        if (res.board) setBoard(res.board);
+        notify('success', 'Restored board state from Google Cloud Storage.');
+        await refreshBoard();
+      },
+    });
   };
 
   const handleSaveWorkflow = async (input: {
@@ -951,6 +1074,7 @@ export function useTabbyBoard({
     bootError,
     syncError,
     settings,
+    storage,
     planPayload,
     reviewPayload,
     board,
@@ -999,6 +1123,8 @@ export function useTabbyBoard({
     handleSetColumnState,
     handleCreateCard,
     handleSaveGlobalSettings,
+    handleBackupNow,
+    handleRestoreBackup,
     handleSaveWorkflow,
     handleDeleteWorkflow,
     handleSaveTag,
