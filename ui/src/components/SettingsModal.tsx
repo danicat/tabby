@@ -178,6 +178,15 @@ export function SettingsModal({
     }
   }
 
+  const appendExcludedWS = () => {
+    const trimmed = newExcludedWS.trim();
+    if (!trimmed) return;
+    if (!excludedReleaseWS.some((w) => w.toLowerCase() === trimmed.toLowerCase())) {
+      setExcludedReleaseWS((prev) => [...prev, trimmed]);
+    }
+    setNewExcludedWS('');
+  };
+
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
     const effectiveMode: StorageMode = enableGCSStorage ? storageMode : 'local';
@@ -189,6 +198,13 @@ export function SettingsModal({
       onNotify('warning', 'Enter a Google Cloud Storage bucket name before saving.');
       return;
     }
+
+    const pendingExcluded = newExcludedWS.trim();
+    const finalExcludedReleaseWS =
+      pendingExcluded &&
+      !excludedReleaseWS.some((w) => w.toLowerCase() === pendingExcluded.toLowerCase())
+        ? [...excludedReleaseWS, pendingExcluded]
+        : excludedReleaseWS;
 
     const storageChanged =
       effectiveMode !== (storage.mode || 'local') ||
@@ -219,7 +235,7 @@ export function SettingsModal({
               theme,
               show_prompts: showPrompts,
               mini_apps: miniApps,
-              excluded_release_workspaces: excludedReleaseWS,
+              excluded_release_workspaces: finalExcludedReleaseWS,
               enable_gcs_storage: enableGCSStorage,
               default_model: modelChanged ? trimmedModel : undefined,
               workspace_roots: rootsChanged ? workspaceRoots : undefined,
@@ -234,7 +250,7 @@ export function SettingsModal({
               theme,
               show_prompts: showPrompts,
               mini_apps: miniApps,
-              excluded_release_workspaces: excludedReleaseWS,
+              excluded_release_workspaces: finalExcludedReleaseWS,
               enable_gcs_storage: enableGCSStorage,
               default_model: trimmedModel,
               workspace_roots: workspaceRoots,
@@ -562,7 +578,7 @@ export function SettingsModal({
           <div class="kit-field tabby-settings-excluded-releases">
             <span class="kit-label">Hidden release repositories</span>
             <span class="tabby-muted-text">
-              Repositories hidden from the Releases Portfolio Pending list.
+              Repositories hidden from the Releases Portfolio Pending and Released lists.
             </span>
             {excludedReleaseWS.length === 0 ? (
               <span class="tabby-muted-text">No hidden repositories.</span>
@@ -594,19 +610,18 @@ export function SettingsModal({
                 value={newExcludedWS}
                 disabled={busy}
                 onInput={(e) => setNewExcludedWS((e.target as HTMLInputElement).value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    appendExcludedWS();
+                  }
+                }}
               />
               <button
                 type="button"
                 class="kit-btn"
                 disabled={busy || !newExcludedWS.trim()}
-                onClick={() => {
-                  const trimmed = newExcludedWS.trim();
-                  if (!trimmed) return;
-                  if (!excludedReleaseWS.some((w) => w.toLowerCase() === trimmed.toLowerCase())) {
-                    setExcludedReleaseWS((prev) => [...prev, trimmed]);
-                  }
-                  setNewExcludedWS('');
-                }}
+                onClick={appendExcludedWS}
               >
                 Hide
               </button>

@@ -38,6 +38,7 @@ const {
   buildReleaseEnvelope,
   initWorkbenchSelections,
   resolveWorkbenchTargetVersion,
+  computeWorkbenchChecklist,
   computeWorkbenchSummary,
   buildWorkbenchEnvelope,
 } = await import(modURL);
@@ -275,4 +276,36 @@ test('buildWorkbenchEnvelope formats multi-project wave with versions, cards, re
   assert.ok(env.includes('  Requirements: Record narrated showcase video, Update README / CHANGELOG'));
   assert.ok(env.includes('- speedgrapher: Ship (Deploy) (v1.1.0 -> v1.1.1, 4 commits) · T-0440 (Approval) [/ws/speedgrapher]'));
   assert.ok(env.endsWith('Note: Go wave!'));
+});
+
+test('computeWorkbenchChecklist recomputes missingCount live when toggling open cards', () => {
+  const item = {
+    key: '/ws/tabby',
+    name: 'tabby',
+    ahead_count: 3,
+    dirty_count: 0,
+    composing_cards: [
+      { card_id: 'T-1', title: 'Done card', column_id: 'done', column_label: 'Done', done: true, selected: true },
+      { card_id: 'T-2', title: 'Open card', column_id: 'qa', column_label: 'QA', done: false, selected: true },
+    ],
+    checklist: {
+      working_tree_clean: true,
+      dirty_count: 0,
+      total_cards: 2,
+      done_cards: 1,
+      open_cards: 1,
+      has_changelog: true,
+      has_release_notes: true,
+      has_visual_proof: false,
+      missing_count: 1,
+    },
+  };
+  const sel = initWorkbenchSelections([item])['/ws/tabby'];
+  assert.equal(computeWorkbenchChecklist(item, sel).missingCount, 1);
+
+  sel.selectedCardIds = ['T-1'];
+  const afterUncheck = computeWorkbenchChecklist(item, sel);
+  assert.equal(afterUncheck.totalCards, 1);
+  assert.equal(afterUncheck.openCards, 0);
+  assert.equal(afterUncheck.missingCount, 0);
 });

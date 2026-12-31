@@ -5291,55 +5291,29 @@ body.tabby-inline-mode {
   color: var(--ui-text);
 }
 
-.tabby-rel-act-btn.is-patch:hover:not(:disabled),
-.tabby-rel-act-btn.is-minor:hover:not(:disabled),
-.tabby-rel-act-btn.is-major:hover:not(:disabled),
-.tabby-rel-act-btn.is-ship:hover:not(:disabled),
-.tabby-rel-act-btn.is-start_now:hover:not(:disabled),
-.tabby-rel-act-btn.is-start:hover:not(:disabled),
-.tabby-rel-act-btn.is-retry:hover:not(:disabled),
-.tabby-rel-act-btn.is-patch.is-selected,
-.tabby-rel-act-btn.is-minor.is-selected,
-.tabby-rel-act-btn.is-major.is-selected,
-.tabby-rel-act-btn.is-ship.is-selected,
-.tabby-rel-act-btn.is-start_now.is-selected,
-.tabby-rel-act-btn.is-start.is-selected,
-.tabby-rel-act-btn.is-retry.is-selected {
+.tabby-rel-act-btn.is-ready:hover:not(:disabled),
+.tabby-rel-act-btn.is-ready.is-selected {
   background-color: var(--ui-success-bg);
   border-color: var(--ui-success-border);
   color: var(--ui-success-fg);
 }
 
-.tabby-rel-act-btn.is-rework:hover:not(:disabled),
-.tabby-rel-act-btn.is-cancel:hover:not(:disabled),
-.tabby-rel-act-btn.is-stop_run:hover:not(:disabled),
-.tabby-rel-act-btn.is-stop:hover:not(:disabled),
-.tabby-rel-act-btn.is-rework.is-selected,
-.tabby-rel-act-btn.is-cancel.is-selected,
-.tabby-rel-act-btn.is-stop_run.is-selected,
-.tabby-rel-act-btn.is-stop.is-selected {
+.tabby-rel-act-btn.is-danger:hover:not(:disabled),
+.tabby-rel-act-btn.is-danger.is-selected {
   background-color: var(--ui-danger-bg);
   border-color: var(--ui-danger-border);
   color: var(--ui-danger-fg);
 }
 
 .tabby-rel-act-btn.is-discuss:hover:not(:disabled),
-.tabby-rel-act-btn.is-stage_ready:hover:not(:disabled),
-.tabby-rel-act-btn.is-update_scope:hover:not(:disabled),
-.tabby-rel-act-btn.is-inspect:hover:not(:disabled),
-.tabby-rel-act-btn.is-discuss.is-selected,
-.tabby-rel-act-btn.is-stage_ready.is-selected,
-.tabby-rel-act-btn.is-update_scope.is-selected,
-.tabby-rel-act-btn.is-inspect.is-selected {
+.tabby-rel-act-btn.is-discuss.is-selected {
   background-color: var(--ui-warning-bg);
   border-color: var(--ui-warning-border);
   color: var(--ui-warning-fg);
 }
 
 .tabby-rel-act-btn.is-hold:hover:not(:disabled),
-.tabby-rel-act-btn.is-hide:hover:not(:disabled),
-.tabby-rel-act-btn.is-hold.is-selected,
-.tabby-rel-act-btn.is-hide.is-selected {
+.tabby-rel-act-btn.is-hold.is-selected {
   background-color: var(--ui-surface-subtle);
   border-color: var(--ui-text-muted);
   color: var(--ui-text);
@@ -5355,38 +5329,25 @@ body.tabby-inline-mode {
   flex: 0 0 auto;
 }
 
-.tabby-rel-chosen.is-patch,
-.tabby-rel-chosen.is-minor,
-.tabby-rel-chosen.is-major,
-.tabby-rel-chosen.is-ship,
-.tabby-rel-chosen.is-start_now,
-.tabby-rel-chosen.is-start,
-.tabby-rel-chosen.is-retry {
+.tabby-rel-chosen.is-ready {
   background-color: var(--ui-success-bg);
   border: 1px solid var(--ui-success-border);
   color: var(--ui-success-fg);
 }
 
-.tabby-rel-chosen.is-rework,
-.tabby-rel-chosen.is-cancel,
-.tabby-rel-chosen.is-stop_run,
-.tabby-rel-chosen.is-stop {
+.tabby-rel-chosen.is-danger {
   background-color: var(--ui-danger-bg);
   border: 1px solid var(--ui-danger-border);
   color: var(--ui-danger-fg);
 }
 
-.tabby-rel-chosen.is-discuss,
-.tabby-rel-chosen.is-stage_ready,
-.tabby-rel-chosen.is-update_scope,
-.tabby-rel-chosen.is-inspect {
+.tabby-rel-chosen.is-discuss {
   background-color: var(--ui-warning-bg);
   border: 1px solid var(--ui-warning-border);
   color: var(--ui-warning-fg);
 }
 
-.tabby-rel-chosen.is-hold,
-.tabby-rel-chosen.is-hide {
+.tabby-rel-chosen.is-hold {
   background-color: var(--ui-surface);
   border: 1px solid var(--ui-border);
   color: var(--ui-text-secondary);

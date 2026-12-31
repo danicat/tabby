@@ -277,7 +277,6 @@ type ReleaseWorkbenchItem struct {
 	MinorVersion     string                 `json:"minor_version,omitempty"`
 	MajorVersion     string                 `json:"major_version,omitempty"`
 	TargetVersion    string                 `json:"target_version,omitempty"`
-	Highlights       []string               `json:"highlights,omitempty"`
 	ActiveCard       *InProgressRelease     `json:"active_card,omitempty"`
 	ComposingCards   []ReleaseComposingCard `json:"composing_cards"`
 	Checklist        ReleaseChecklist       `json:"checklist"`

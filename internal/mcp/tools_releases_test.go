@@ -301,4 +301,32 @@ func TestTabbyReleasesPortfolioWorkbenchAndExclusions(t *testing.T) {
 		len(filteredQ.InProgress) != 0 || len(filteredQ.Released) != 0 {
 		t.Fatalf("unexpected query filter result: %+v", filteredQ)
 	}
+
+	// 8) Workbench path fallback must stay confined to board.WorkspaceRoots.
+	outsideRoot := t.TempDir()
+	outsideDir := initTestRepo(t, outsideRoot, "outside-secret")
+	commitFile(t, outsideDir, "README.md", "# Outside\n", "chore: init")
+	mustRunGit(t, outsideDir, "tag", "v1.0.0")
+	outsideRes, _ := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
+		"workspace": outsideDir,
+	})
+	if !outsideRes.IsError {
+		t.Fatalf("expected error for workspace outside workspace_roots, got success")
+	}
+
+	// Nested repo inside workspace_roots is allowed via path fallback and classifies breaking commits as major.
+	nestedDir := initTestRepo(t, filepath.Join(wsRoot, "nested"), "breaking-api")
+	commitFile(t, nestedDir, "api.go", "package api\n", "chore: init")
+	mustRunGit(t, nestedDir, "tag", "v1.2.3")
+	commitFile(t, nestedDir, "api.go", "package api\n// v2\n", "feat(api)!: drop legacy endpoint")
+	nestedRes, nestedOut := callToolJSON[tabbymcp.ReleasesOutput](t, sess, "tabby_releases", map[string]any{
+		"workspace": nestedDir,
+	})
+	if nestedRes.IsError || len(nestedOut.Workbench) != 1 {
+		t.Fatalf("expected nested repo inside workspace_roots to succeed, got res=%+v out=%+v", nestedRes, nestedOut)
+	}
+	if nestedOut.Workbench[0].SuggestedBump != "major" || nestedOut.Workbench[0].SuggestedVersion != "v2.0.0" {
+		t.Fatalf("expected feat(api)!: to suggest major v2.0.0, got bump=%q ver=%q",
+			nestedOut.Workbench[0].SuggestedBump, nestedOut.Workbench[0].SuggestedVersion)
+	}
 }

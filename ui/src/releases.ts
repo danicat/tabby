@@ -193,6 +193,39 @@ export function inProgressActionLabel(action: InProgressReleaseAction): string {
   }
 }
 
+export interface LiveChecklistState {
+  totalCards: number;
+  doneCards: number;
+  openCards: number;
+  missingCount: number;
+}
+
+export function computeWorkbenchChecklist(
+  item: ReleaseWorkbenchItem,
+  sel?: WorkbenchSelection,
+): LiveChecklistState {
+  const editableScope = !item.active_card || resolveCardStage(item.active_card) === 'ready';
+  let totalCards = item.checklist.total_cards;
+  let doneCards = item.checklist.done_cards;
+  let openCards = item.checklist.open_cards;
+
+  if (editableScope && sel) {
+    const selectedSet = new Set(sel.selectedCardIds);
+    const chosen = (item.composing_cards ?? []).filter((c) => selectedSet.has(c.card_id));
+    totalCards = chosen.length;
+    doneCards = chosen.filter((c) => c.done).length;
+    openCards = totalCards - doneCards;
+  }
+
+  let missingCount = 0;
+  if (!item.checklist.working_tree_clean) missingCount++;
+  if (openCards > 0) missingCount++;
+  if (!item.checklist.has_release_notes) missingCount++;
+  if (item.active_card && !item.checklist.has_visual_proof) missingCount++;
+
+  return { totalCards, doneCards, openCards, missingCount };
+}
+
 export interface WorkbenchPlanSummary {
   totalActions: number;
   missingReworkReason: boolean;

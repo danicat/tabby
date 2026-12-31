@@ -274,11 +274,13 @@ test.describe('InlineReleases Release Control Center', () => {
     await expect(frame.locator('.tabby-rel-comp-row')).toHaveCount(5);
     await expect(frame.locator('.tabby-inline-page-info')).toHaveText('1/2');
 
-    // Switch to page 2 and uncheck T-0456 (the open QA card) -> checklist updates live!
+    // Switch to page 2 and uncheck T-0456 (the open QA card) -> checklist & missing_count update live!
+    await expect(frame.locator('.tabby-rel-wb-section').first()).toContainText('1 item to check');
     await frame.getByRole('button', { name: 'Next' }).click();
     await expect(frame.locator('.tabby-rel-comp-row')).toHaveCount(1);
     await frame.locator('.tabby-rel-comp-row input[type="checkbox"]').uncheck();
     await expect(frame.locator('.tabby-rel-checklist')).toContainText('All 5 Done');
+    await expect(frame.locator('.tabby-rel-wb-section').first()).toContainText('All checks green');
 
     // Enter custom version, toggle showcase requirement, pick Start release now, and send.
     await frame.getByLabel('Custom version for tabby').fill('v0.3.0-rc1');
@@ -308,9 +310,14 @@ test.describe('InlineReleases Release Control Center', () => {
     // Tab 1 (tabby): pick Start release now.
     await frame.getByRole('button', { name: 'Start release now' }).click();
 
-    // Tab 2 (speedgrapher, in Approval): pick Ship (Deploy).
+    // Tab 2 (speedgrapher, in Approval): pick Ship (Deploy), verify Reset is scoped to active tab only, then re-pick.
     await waveTabs.nth(1).click();
     await expect(frame.locator('.tabby-rel-stage-banner')).toContainText('showcase.mp4');
+    await frame.getByRole('button', { name: 'Ship (Deploy)' }).click();
+    await expect(frame.getByRole('button', { name: 'Send release plan (2)' })).toBeVisible();
+    await frame.getByRole('button', { name: 'Reset' }).click();
+    // Tab 1's decision must remain intact (1 action left).
+    await expect(frame.getByRole('button', { name: 'Send release plan (1)' })).toBeVisible();
     await frame.getByRole('button', { name: 'Ship (Deploy)' }).click();
 
     // Tab 3 (ghostwriter, dirty tree): pick Discuss.
@@ -391,9 +398,15 @@ test.describe('InlineReleases Release Control Center', () => {
     await expect(dialog).toContainText('sandbox-lab');
     await expect(dialog).toContainText('legacy-fork');
 
-    // Unhide sandbox-lab and save.
+    // Unhide sandbox-lab, add demo-scratch via Enter key (must not submit/close modal), then save.
     await dialog.locator('.tabby-settings-excluded-item', { hasText: 'sandbox-lab' }).getByRole('button', { name: 'Unhide' }).click();
     await expect(dialog.locator('.tabby-settings-excluded-item')).toHaveCount(1);
+    const hideInput = dialog.getByLabel('Hide repository from Releases');
+    await hideInput.fill('demo-scratch');
+    await hideInput.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.tabby-settings-excluded-item')).toHaveCount(2);
+    await expect(dialog).toContainText('demo-scratch');
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).not.toBeVisible();
 
@@ -406,6 +419,6 @@ test.describe('InlineReleases Release Control Center', () => {
 
     const log = await getHostLog();
     const cfgCall = log.toolCalls.find((c) => c.name === 'tabby_config' && c.arguments?.action === 'update');
-    expect(cfgCall.arguments.excluded_release_workspaces).toEqual(['legacy-fork']);
+    expect(cfgCall.arguments.excluded_release_workspaces).toEqual(['legacy-fork', 'demo-scratch']);
   });
 });

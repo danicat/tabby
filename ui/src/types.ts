@@ -444,7 +444,6 @@ export interface ReleaseWorkbenchItem {
   minor_version?: string;
   major_version?: string;
   target_version?: string;
-  highlights?: string[];
   active_card?: InProgressRelease;
   composing_cards: ReleaseComposingCard[];
   checklist: ReleaseChecklist;

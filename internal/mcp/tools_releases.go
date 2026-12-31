@@ -30,8 +30,9 @@ const (
 )
 
 var (
-	semverTagRE     = regexp.MustCompile(`^(v?)(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$`)
-	targetVersionRE = regexp.MustCompile(`(?i)\bv?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b`)
+	semverTagRE      = regexp.MustCompile(`^(v?)(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$`)
+	targetVersionRE  = regexp.MustCompile(`(?i)\bv?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b`)
+	breakingCommitRE = regexp.MustCompile(`^[a-z][a-z0-9_-]*(?:\([^)]+\))?!:`)
 )
 
 func (s *Server) handleReleases(ctx context.Context, _ *sdkmcp.CallToolRequest, in ReleasesInput) (*sdkmcp.CallToolResult, ReleasesOutput, error) {
@@ -326,8 +327,8 @@ func (s *Server) handleReleasesWorkbench(
 		}
 
 		if wsPath == "" && activeFull == nil {
-			// Check if rawWS is an existing local directory path.
-			if canon != "" {
+			// Check if rawWS is an existing local directory path confined to board.WorkspaceRoots.
+			if canon != "" && domain.IsWorkspaceAllowed(canon, snap.board.WorkspaceRoots) {
 				if info, statErr := os.Stat(canon); statErr == nil && info.IsDir() {
 					wsPath = canon
 					wsName = filepath.Base(canon)
@@ -426,7 +427,6 @@ func (s *Server) handleReleasesWorkbench(
 			MinorVersion:     minorVer,
 			MajorVersion:     majorVer,
 			TargetVersion:    targetVer,
-			Highlights:       repo.Highlights,
 			ActiveCard:       activeCard,
 			ComposingCards:   composing,
 			Checklist:        checklist,
@@ -1077,15 +1077,13 @@ func extractTargetVersion(title, desc string) string {
 func suggestSemverBump(subjects []string) string {
 	for _, s := range subjects {
 		lower := strings.ToLower(strings.TrimSpace(s))
-		if strings.Contains(lower, "breaking change") {
+		if strings.Contains(lower, "breaking change") || breakingCommitRE.MatchString(lower) {
 			return "major"
 		}
 	}
 	for _, s := range subjects {
 		lower := strings.ToLower(strings.TrimSpace(s))
-		if strings.HasPrefix(lower, "feat:") ||
-			strings.HasPrefix(lower, "feat!:") ||
-			strings.HasPrefix(lower, "feat(") {
+		if strings.HasPrefix(lower, "feat:") || strings.HasPrefix(lower, "feat(") {
 			return "minor"
 		}
 	}

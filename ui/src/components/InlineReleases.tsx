@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { JSX } from 'preact';
+import type { JSX, RefObject } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { IconCheck, TabbyLogo } from '../icons';
 import type { TabbyClient } from '../mcp';
@@ -22,6 +22,7 @@ import {
   buildReleaseEnvelope,
   buildWorkbenchEnvelope,
   computeReleaseSummary,
+  computeWorkbenchChecklist,
   computeWorkbenchSummary,
   defaultReleaseTab,
   initWorkbenchSelections,
@@ -173,6 +174,112 @@ function actionToneClass(action?: string): string {
   }
 }
 
+function useInlineAutoHeight(
+  rootRef: RefObject<HTMLDivElement>,
+  client: TabbyClient,
+  deps: readonly unknown[],
+): void {
+  const lastReportedHeightRef = useRef<number>(0);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const report = () => {
+      const target = el.parentElement ?? el;
+      const measured = Math.ceil(target.getBoundingClientRect().height);
+      const nextHeight = measured > 0 ? measured + 4 : 0;
+      if (nextHeight > 0 && nextHeight !== lastReportedHeightRef.current) {
+        lastReportedHeightRef.current = nextHeight;
+        client.reportInlineHeight(nextHeight);
+      }
+    };
+    report();
+    const raf = window.requestAnimationFrame(report);
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [client, rootRef, ...deps]);
+}
+
+interface ReleaseFormFooterProps {
+  errorMsg: string | null;
+  sentReceipt: string | null;
+  note: string;
+  onNoteInput: (value: string) => void;
+  sending: boolean;
+  canSend: boolean;
+  totalActions: number;
+  missingReworkReason: boolean;
+  emptyTooltip: string;
+}
+
+function ReleaseFormFooter({
+  errorMsg,
+  sentReceipt,
+  note,
+  onNoteInput,
+  sending,
+  canSend,
+  totalActions,
+  missingReworkReason,
+  emptyTooltip,
+}: ReleaseFormFooterProps): JSX.Element {
+  return (
+    <>
+      {errorMsg && (
+        <div class="kit-notice-banner kit-notice-banner-danger tabby-inline-notice" role="alert">
+          <span class="kit-notice-banner-text">{errorMsg}</span>
+        </div>
+      )}
+
+      {sentReceipt ? (
+        <div class="tabby-inline-receipt" role="status">
+          <IconCheck size={14} />
+          <span>{sentReceipt}</span>
+        </div>
+      ) : (
+        <div class="tabby-inline-controls">
+          <input
+            type="text"
+            class="kit-input tabby-inline-note"
+            placeholder="Optional note for the agent..."
+            aria-label="Optional release note"
+            value={note}
+            disabled={sending}
+            onInput={(e) => onNoteInput((e.target as HTMLInputElement).value)}
+          />
+          <button
+            type="submit"
+            class="kit-btn kit-btn-primary tabby-inline-send"
+            disabled={
+              sending ||
+              missingReworkReason ||
+              (totalActions === 0 && !note.trim()) ||
+              !canSend
+            }
+            data-kit-tooltip={
+              !canSend
+                ? 'Chat messaging is unavailable on this surface.'
+                : missingReworkReason
+                  ? 'Enter a rework reason before sending'
+                  : totalActions === 0 && !note.trim()
+                    ? emptyTooltip
+                    : 'Send your release plan to chat'
+            }
+          >
+            {sending
+              ? 'Sending...'
+              : `Send release plan${totalActions > 0 ? ` (${totalActions})` : ''}`}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function InlineReleases({ client, payload }: InlineReleasesProps): JSX.Element {
   const workbenchMode = isWorkbenchPayload(payload);
   if (workbenchMode && payload.workbench && payload.workbench.length > 0) {
@@ -189,7 +296,6 @@ interface WorkbenchProps {
 
 function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
-  const lastReportedHeightRef = useRef<number>(0);
 
   const [activeKey, setActiveKey] = useState<string>(() => items[0]?.key ?? '');
   const [selections, setSelections] = useState<Record<string, WorkbenchSelection>>(() =>
@@ -233,48 +339,26 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
     return composing.slice(start, start + PAGE_SIZE);
   }, [composing, safeCardPage]);
 
-  // Dynamic card counts for the live checklist when user edits scope.
+  // Live checklist counts recomputed from active card selection.
   const selectedSet = useMemo(
     () => new Set(activeSel?.selectedCardIds ?? []),
     [activeSel?.selectedCardIds],
   );
-  const checklistCards = useMemo(() => {
-    if (!editableScope) {
-      return {
-        total: activeItem.checklist.total_cards,
-        done: activeItem.checklist.done_cards,
-        open: activeItem.checklist.open_cards,
-      };
-    }
-    const chosen = composing.filter((c) => selectedSet.has(c.card_id));
-    const done = chosen.filter((c) => c.done).length;
-    return { total: chosen.length, done, open: chosen.length - done };
-  }, [editableScope, activeItem.checklist, composing, selectedSet]);
+  const liveChecklist = useMemo(
+    () => computeWorkbenchChecklist(activeItem, activeSel),
+    [activeItem, activeSel],
+  );
 
   const targetVersion = resolveWorkbenchTargetVersion(activeItem, activeSel);
 
-  // Keep iframe tightly sized to outer shell without inner scrollboxes.
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const report = () => {
-      const target = el.parentElement ?? el;
-      const measured = Math.ceil(target.getBoundingClientRect().height);
-      const nextHeight = measured > 0 ? measured + 4 : 0;
-      if (nextHeight > 0 && nextHeight !== lastReportedHeightRef.current) {
-        lastReportedHeightRef.current = nextHeight;
-        client.reportInlineHeight(nextHeight);
-      }
-    };
-    report();
-    const raf = window.requestAnimationFrame(report);
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [client, payload, activeItem.key, safeCardPage, activeSel?.action, sentReceipt, errorMsg]);
+  useInlineAutoHeight(rootRef, client, [
+    payload,
+    activeItem.key,
+    safeCardPage,
+    activeSel?.action,
+    sentReceipt,
+    errorMsg,
+  ]);
 
   const updateSel = (key: string, updater: (prev: WorkbenchSelection) => WorkbenchSelection) => {
     if (locked || sending) return;
@@ -307,7 +391,9 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
 
   const handleReset = () => {
     if (locked || sending) return;
-    setSelections(initWorkbenchSelections(items));
+    const fresh = initWorkbenchSelections([activeItem])[activeItem.key];
+    if (!fresh) return;
+    setSelections((prev) => ({ ...prev, [activeItem.key]: fresh }));
   };
 
   const handleSend = async (e: Event) => {
@@ -360,7 +446,7 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
             const selected = item.key === activeItem.key;
             const itemSel = selections[item.key];
             const itemVer = resolveWorkbenchTargetVersion(item, itemSel);
-            const hasMissing = item.checklist.missing_count > 0;
+            const hasMissing = computeWorkbenchChecklist(item, itemSel).missingCount > 0;
             return (
               <button
                 key={item.key}
@@ -499,9 +585,9 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
           <div class="tabby-rel-section-head">
             <span class="tabby-rel-section-label">Pre-release checklist</span>
             <span class="tabby-rel-meta">
-              {activeItem.checklist.missing_count === 0
+              {liveChecklist.missingCount === 0
                 ? 'All checks green'
-                : `${activeItem.checklist.missing_count} ${activeItem.checklist.missing_count === 1 ? 'item' : 'items'} to check`}
+                : `${liveChecklist.missingCount} ${liveChecklist.missingCount === 1 ? 'item' : 'items'} to check`}
             </span>
           </div>
 
@@ -520,18 +606,18 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
               </span>
             </li>
 
-            <li class={`tabby-rel-check-item${checklistCards.open === 0 ? ' is-ok' : ' is-warn'}`}>
+            <li class={`tabby-rel-check-item${liveChecklist.openCards === 0 ? ' is-ok' : ' is-warn'}`}>
               <span class="tabby-rel-check-mark" aria-hidden="true">
-                {checklistCards.open === 0 ? '✓' : '!'}
+                {liveChecklist.openCards === 0 ? '✓' : '!'}
               </span>
               <span>
                 Cards:{' '}
                 <strong>
-                  {checklistCards.total === 0
+                  {liveChecklist.totalCards === 0
                     ? 'No board cards linked'
-                    : checklistCards.open === 0
-                      ? `All ${checklistCards.total} Done`
-                      : `${checklistCards.done} of ${checklistCards.total} Done (${checklistCards.open} open)`}
+                    : liveChecklist.openCards === 0
+                      ? `All ${liveChecklist.totalCards} Done`
+                      : `${liveChecklist.doneCards} of ${liveChecklist.totalCards} Done (${liveChecklist.openCards} open)`}
                 </strong>
               </span>
             </li>
@@ -618,11 +704,11 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
               Cards in this release ({composing.length})
             </span>
             <div class="tabby-inline-toolbar-right">
-              {checklistCards.total > 0 && (
+              {liveChecklist.totalCards > 0 && (
                 <span class="tabby-rel-meta">
-                  {checklistCards.open === 0
-                    ? `${checklistCards.done} of ${checklistCards.total} Done`
-                    : `${checklistCards.open} still in flight`}
+                  {liveChecklist.openCards === 0
+                    ? `${liveChecklist.doneCards} of ${liveChecklist.totalCards} Done`
+                    : `${liveChecklist.openCards} still in flight`}
                 </span>
               )}
               {totalCardPages > 1 && (
@@ -703,7 +789,7 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
         <section class="tabby-rel-wb-steering">
           <div class="tabby-rel-section-head">
             <span class="tabby-rel-section-label">Decision for {activeItem.name}</span>
-            {!locked && summary.totalActions > 0 && (
+            {!locked && Boolean(activeSel?.action) && (
               <button
                 type="button"
                 class="tabby-inline-link-btn"
@@ -729,7 +815,7 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
                     type="button"
                     aria-pressed={isSelected}
                     disabled={sending}
-                    class={`tabby-rel-act-btn is-${act.id}${isSelected ? ' is-selected' : ''}`}
+                    class={`tabby-rel-act-btn${actionToneClass(act.id)}${isSelected ? ' is-selected' : ''}`}
                     onClick={() => toggleAction(act.id)}
                   >
                     {act.label}
@@ -739,7 +825,7 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
             </div>
           ) : (
             activeSel?.action && (
-              <span class={`tabby-rel-chosen is-${activeSel.action}`}>
+              <span class={`tabby-rel-chosen${actionToneClass(activeSel.action)}`}>
                 {workbenchActionLabel(activeSel.action)}
               </span>
             )
@@ -765,53 +851,17 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
           )}
         </section>
 
-        {errorMsg && (
-          <div class="kit-notice-banner kit-notice-banner-danger tabby-inline-notice" role="alert">
-            <span class="kit-notice-banner-text">{errorMsg}</span>
-          </div>
-        )}
-
-        {sentReceipt ? (
-          <div class="tabby-inline-receipt" role="status">
-            <IconCheck size={14} />
-            <span>{sentReceipt}</span>
-          </div>
-        ) : (
-          <div class="tabby-inline-controls">
-            <input
-              type="text"
-              class="kit-input tabby-inline-note"
-              placeholder="Optional note for the agent..."
-              aria-label="Optional release note"
-              value={note}
-              disabled={sending}
-              onInput={(e) => setNote((e.target as HTMLInputElement).value)}
-            />
-            <button
-              type="submit"
-              class="kit-btn kit-btn-primary tabby-inline-send"
-              disabled={
-                sending ||
-                summary.missingReworkReason ||
-                (summary.totalActions === 0 && !note.trim()) ||
-                !canSend
-              }
-              data-kit-tooltip={
-                !canSend
-                  ? 'Chat messaging is unavailable on this surface.'
-                  : summary.missingReworkReason
-                    ? 'Enter a rework reason before sending'
-                    : summary.totalActions === 0 && !note.trim()
-                      ? 'Pick a release action or add a note first'
-                      : 'Send your release plan to chat'
-              }
-            >
-              {sending
-                ? 'Sending...'
-                : `Send release plan${summary.totalActions > 0 ? ` (${summary.totalActions})` : ''}`}
-            </button>
-          </div>
-        )}
+        <ReleaseFormFooter
+          errorMsg={errorMsg}
+          sentReceipt={sentReceipt}
+          note={note}
+          onNoteInput={setNote}
+          sending={sending}
+          canSend={canSend}
+          totalActions={summary.totalActions}
+          missingReworkReason={summary.missingReworkReason}
+          emptyTooltip="Pick a release action or add a note first"
+        />
       </form>
     </div>
   );
@@ -819,7 +869,6 @@ function InlineReleaseWorkbench({ client, payload, items }: WorkbenchProps): JSX
 
 function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
-  const lastReportedHeightRef = useRef<number>(0);
 
   const [activeTab, setActiveTab] = useState<ReleaseTab>(() => defaultReleaseTab(payload));
   const [pages, setPages] = useState<Record<ReleaseTab, number>>({
@@ -881,28 +930,15 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
   const locked = sentReceipt !== null;
   const canSend = client.canSendMessage();
 
-  // Keep iframe tightly sized to outer shell without inner scrollboxes.
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const report = () => {
-      const target = el.parentElement ?? el;
-      const measured = Math.ceil(target.getBoundingClientRect().height);
-      const nextHeight = measured > 0 ? measured + 4 : 0;
-      if (nextHeight > 0 && nextHeight !== lastReportedHeightRef.current) {
-        lastReportedHeightRef.current = nextHeight;
-        client.reportInlineHeight(nextHeight);
-      }
-    };
-    report();
-    const raf = window.requestAnimationFrame(report);
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [client, payload, activeTab, safePage, totalItemsInTab, inProgressActions, sentReceipt, errorMsg]);
+  useInlineAutoHeight(rootRef, client, [
+    payload,
+    activeTab,
+    safePage,
+    totalItemsInTab,
+    inProgressActions,
+    sentReceipt,
+    errorMsg,
+  ]);
 
   const setActivePage = (nextPage: number) => {
     setPages((prev) => ({ ...prev, [activeTab]: nextPage }));
@@ -1113,7 +1149,7 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
                                 type="button"
                                 aria-pressed={isSelected}
                                 disabled={sending}
-                                class={`tabby-rel-act-btn is-${act.id}${isSelected ? ' is-selected' : ''}`}
+                                class={`tabby-rel-act-btn${actionToneClass(act.id)}${isSelected ? ' is-selected' : ''}`}
                                 onClick={() => toggleInProgressAction(card.card_id, act.id)}
                               >
                                 {act.label}
@@ -1123,7 +1159,7 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
                         </div>
                       ) : (
                         chosen && (
-                          <span class={`tabby-rel-chosen is-${chosen}`}>
+                          <span class={`tabby-rel-chosen${actionToneClass(chosen)}`}>
                             {inProgressActionLabel(chosen)}
                           </span>
                         )
@@ -1205,7 +1241,7 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
                                 type="button"
                                 aria-pressed={isSelected}
                                 disabled={sending}
-                                class={`tabby-rel-act-btn is-${act.id}${isSelected ? ' is-selected' : ''}${isSuggested ? ' is-suggested' : ''}`}
+                                class={`tabby-rel-act-btn${actionToneClass(act.id)}${isSelected ? ' is-selected' : ''}${isSuggested ? ' is-suggested' : ''}`}
                                 onClick={() => togglePendingAction(repo.path, act.id)}
                               >
                                 {act.label}
@@ -1215,7 +1251,7 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
                         </div>
                       ) : (
                         chosen && (
-                          <span class={`tabby-rel-chosen is-${chosen}`}>
+                          <span class={`tabby-rel-chosen${actionToneClass(chosen)}`}>
                             {PENDING_ACTIONS.find((a) => a.id === chosen)?.label ?? chosen}
                           </span>
                         )
@@ -1268,7 +1304,7 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
                             type="button"
                             aria-pressed={chosen === 'inspect'}
                             disabled={sending}
-                            class={`tabby-rel-act-btn is-inspect${chosen === 'inspect' ? ' is-selected' : ''}`}
+                            class={`tabby-rel-act-btn${actionToneClass('inspect')}${chosen === 'inspect' ? ' is-selected' : ''}`}
                             onClick={() => togglePendingAction(repo.path, 'inspect')}
                           >
                             Inspect
@@ -1277,7 +1313,7 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
                             type="button"
                             aria-pressed={chosen === 'hide'}
                             disabled={sending}
-                            class={`tabby-rel-act-btn is-hide${chosen === 'hide' ? ' is-selected' : ''}`}
+                            class={`tabby-rel-act-btn${actionToneClass('hide')}${chosen === 'hide' ? ' is-selected' : ''}`}
                             onClick={() => togglePendingAction(repo.path, 'hide')}
                           >
                             Hide
@@ -1285,7 +1321,7 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
                         </div>
                       ) : (
                         chosen && (
-                          <span class={`tabby-rel-chosen is-${chosen}`}>
+                          <span class={`tabby-rel-chosen${actionToneClass(chosen)}`}>
                             {chosen === 'inspect' ? 'Inspect' : 'Hide'}
                           </span>
                         )
@@ -1297,53 +1333,17 @@ function InlineReleasePortfolio({ client, payload }: InlineReleasesProps): JSX.E
             </ul>
           ))}
 
-        {errorMsg && (
-          <div class="kit-notice-banner kit-notice-banner-danger tabby-inline-notice" role="alert">
-            <span class="kit-notice-banner-text">{errorMsg}</span>
-          </div>
-        )}
-
-        {sentReceipt ? (
-          <div class="tabby-inline-receipt" role="status">
-            <IconCheck size={14} />
-            <span>{sentReceipt}</span>
-          </div>
-        ) : (
-          <div class="tabby-inline-controls">
-            <input
-              type="text"
-              class="kit-input tabby-inline-note"
-              placeholder="Optional note for the agent..."
-              aria-label="Optional release note"
-              value={note}
-              disabled={sending}
-              onInput={(e) => setNote((e.target as HTMLInputElement).value)}
-            />
-            <button
-              type="submit"
-              class="kit-btn kit-btn-primary tabby-inline-send"
-              disabled={
-                sending ||
-                summary.missingReworkReason ||
-                (summary.totalActions === 0 && !note.trim()) ||
-                !canSend
-              }
-              data-kit-tooltip={
-                !canSend
-                  ? 'Chat messaging is unavailable on this surface.'
-                  : summary.missingReworkReason
-                    ? 'Enter a rework reason before sending'
-                    : summary.totalActions === 0 && !note.trim()
-                      ? 'Select a release action or add a note first'
-                      : 'Send your release plan to chat'
-              }
-            >
-              {sending
-                ? 'Sending...'
-                : `Send release plan${summary.totalActions > 0 ? ` (${summary.totalActions})` : ''}`}
-            </button>
-          </div>
-        )}
+        <ReleaseFormFooter
+          errorMsg={errorMsg}
+          sentReceipt={sentReceipt}
+          note={note}
+          onNoteInput={setNote}
+          sending={sending}
+          canSend={canSend}
+          totalActions={summary.totalActions}
+          missingReworkReason={summary.missingReworkReason}
+          emptyTooltip="Select a release action or add a note first"
+        />
       </form>
     </div>
   );
