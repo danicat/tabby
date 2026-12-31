@@ -85,11 +85,12 @@ type activeRun struct {
 // Orchestrator runs inside the MCP server process as a single embedded goroutine,
 // draining automatic columns downstream-first with fail-closed deterministic gates.
 type Orchestrator struct {
-	cfg          Config
-	notifyCh     chan struct{}
-	leader       atomic.Bool
-	shuttingDown atomic.Bool
-	wg           sync.WaitGroup
+	cfg           Config
+	notifyCh      chan struct{}
+	leader        atomic.Bool
+	shuttingDown  atomic.Bool
+	lockContended atomic.Int64
+	wg            sync.WaitGroup
 
 	mu           sync.RWMutex
 	active       map[string]*activeRun
@@ -159,6 +160,7 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 				lock = l
 				break
 			}
+			o.lockContended.Add(1)
 			select {
 			case <-ctx.Done():
 				ticker.Stop()
@@ -617,7 +619,9 @@ func (o *Orchestrator) dispatchCard(ctx context.Context, board domain.Board, col
 		prompt = buildStagePrompt(col, claimed, workflowBody, worktreeBranch, tagDefs)
 	}
 
-	runCtx, cancel := context.WithCancel(ctx)
+	// Detach runCtx from root ctx cancellation so shutdown() always snapshots
+	// active runs and invokes Backend.Cancel before their contexts are canceled.
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	handle, err := o.cfg.Backend.Start(runCtx, backend.RunSpec{
 		CardID: card.ID, ColumnID: col.ID, Environment: env,
 		BranchName: worktreeBranch, Model: board.EffectiveModel(col.ID),

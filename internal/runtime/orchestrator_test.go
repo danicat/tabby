@@ -671,7 +671,10 @@ func TestLeaderLockContentionGracefulShutdownAndInspectors(t *testing.T) {
 		{ID: "build", Label: "Build", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay},
 		{ID: "shipped", Label: "Shipped", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
 	})
-	card, _ := st.CreateCard(ctx, domain.CreateCard{Title: "shutdown test", Column: "build", Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree}})
+	card, err := st.CreateCard(ctx, domain.CreateCard{Title: "shutdown test", Column: "build", Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	started := make(chan struct{})
 	fb1 := newFakeBackend(func(ctx context.Context, spec backend.RunSpec, emit func(string, string)) backend.RunResult {
@@ -684,8 +687,14 @@ func TestLeaderLockContentionGracefulShutdownAndInspectors(t *testing.T) {
 		return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Completed by new leader."}}
 	})
 
-	orch1, _ := runtime.New(runtime.Config{Repo: st, Backend: fb1, LeaderLockPath: lockPath, TickInterval: 30 * time.Millisecond})
-	orch2, _ := runtime.New(runtime.Config{Repo: st, Backend: fb2, LeaderLockPath: lockPath, TickInterval: 30 * time.Millisecond})
+	orch1, err := runtime.New(runtime.Config{Repo: st, Backend: fb1, LeaderLockPath: lockPath, TickInterval: 30 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch2, err := runtime.New(runtime.Config{Repo: st, Backend: fb2, LeaderLockPath: lockPath, TickInterval: 30 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	ctx1, cancel1 := context.WithCancel(ctx)
 	ctx2, cancel2 := context.WithCancel(ctx)
@@ -693,21 +702,30 @@ func TestLeaderLockContentionGracefulShutdownAndInspectors(t *testing.T) {
 
 	done1 := make(chan error, 1)
 	go func() { done1 <- orch1.Run(ctx1) }()
-	<-started
+	select {
+	case <-started:
+	case err := <-done1:
+		t.Fatalf("orch1.Run exited before starting card run: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for orch1 to start card run")
+	}
 
 	// Inspect live runs and log while active.
-	live := orch1.LiveRuns()
-	if len(live) != 1 || live[0].CardID != card.ID {
-		t.Fatalf("expected 1 live run for %s, got %+v", card.ID, live)
-	}
-	waitFor(t, 2*time.Second, func() bool {
+	var live []domain.LiveRun
+	waitFor(t, 5*time.Second, func() bool {
+		live = orch1.LiveRuns()
+		return len(live) == 1 && live[0].CardID == card.ID
+	}, "orch1 registers active live run")
+	waitFor(t, 5*time.Second, func() bool {
 		return strings.Contains(orch1.RunLog(live[0].RunID), "working hard")
 	}, "RunLog contains formatted heartbeat message")
 
 	// Start standby orchestrator 2; must NOT take leadership while orch1 holds lock.
 	done2 := make(chan error, 1)
 	go func() { done2 <- orch2.Run(ctx2) }()
-	time.Sleep(100 * time.Millisecond)
+	waitFor(t, 5*time.Second, func() bool {
+		return orch2.LeaderLockContentionCount() >= 2
+	}, "standby orchestrator contends on leader lock")
 	if !orch1.IsLeader() || orch2.IsLeader() {
 		t.Fatalf("expected orch1 leader=true, orch2 leader=false; got %v / %v", orch1.IsLeader(), orch2.IsLeader())
 	}
@@ -717,6 +735,9 @@ func TestLeaderLockContentionGracefulShutdownAndInspectors(t *testing.T) {
 	if err := <-done1; err != nil {
 		t.Fatalf("orch1.Run returned error: %v", err)
 	}
+	if orch1.IsLeader() {
+		t.Fatal("expected orch1 leader=false after graceful shutdown")
+	}
 	fb1.mu.Lock()
 	canceledCount := len(fb1.canceled)
 	fb1.mu.Unlock()
@@ -724,14 +745,17 @@ func TestLeaderLockContentionGracefulShutdownAndInspectors(t *testing.T) {
 		t.Fatal("expected graceful shutdown to call Backend.Cancel")
 	}
 
-	// orch2 acquires leadership and completes the released card cleanly!
-	waitFor(t, 3*time.Second, func() bool {
-		c, _ := st.GetCard(ctx, card.ID)
-		return orch2.IsLeader() && c.Column == "shipped"
+	// Wake standby immediately so it acquires leadership and completes the released card cleanly!
+	orch2.Notify()
+	waitFor(t, 5*time.Second, func() bool {
+		c, err := st.GetCard(ctx, card.ID)
+		return err == nil && orch2.IsLeader() && c.Column == "shipped"
 	}, "orch2 promotes to leader and advances card")
 
 	cancel2()
-	<-done2
+	if err := <-done2; err != nil {
+		t.Fatalf("orch2.Run returned error: %v", err)
+	}
 }
 
 func TestCancelRunManual(t *testing.T) {
