@@ -33,24 +33,8 @@ func (s *Server) handlePlan(ctx context.Context, _ *sdkmcp.CallToolRequest, in P
 	}
 
 	colByID := make(map[string]domain.Column, len(snap.board.Columns))
-	counts := make(map[string]int, len(snap.board.Columns))
 	for _, c := range snap.board.Columns {
 		colByID[c.ID] = c
-	}
-	for _, c := range snap.cards {
-		counts[c.Column]++
-	}
-
-	colSummaries := make([]PlanColumnSummary, len(snap.board.Columns))
-	for i, c := range snap.board.Columns {
-		colSummaries[i] = PlanColumnSummary{
-			ID:               c.ID,
-			Label:            c.Label,
-			Mode:             c.Mode,
-			Count:            counts[c.ID],
-			RequiresApproval: c.RequiresApproval,
-			MarksDone:        c.MarksDone,
-		}
 	}
 
 	// Validate explicit source columns when provided.
@@ -94,17 +78,12 @@ func (s *Server) handlePlan(ctx context.Context, _ *sdkmcp.CallToolRequest, in P
 		}
 	}
 
-	// Resolve candidate cards with extracted TL;DR summaries.
-	tagFilter := strings.TrimSpace(in.Tag)
-	queryFilter := strings.ToLower(strings.TrimSpace(in.Query))
-
-	var matched []PlanCard
+	// Resolve candidate card indices first, then apply shared filters and TL;DR extraction once.
+	var candidateIdx []int
 	if len(in.CardIDs) > 0 {
-		sumByID := make(map[string]domain.CardSummary, len(snap.cards))
-		fullByID := make(map[string]domain.Card, len(snap.fullCards))
+		idxByID := make(map[string]int, len(snap.cards))
 		for i, sum := range snap.cards {
-			sumByID[sum.ID] = sum
-			fullByID[sum.ID] = snap.fullCards[i]
+			idxByID[sum.ID] = i
 		}
 		seen := make(map[string]struct{}, len(in.CardIDs))
 		for _, rawID := range in.CardIDs {
@@ -115,36 +94,37 @@ func (s *Server) handlePlan(ctx context.Context, _ *sdkmcp.CallToolRequest, in P
 			if _, dup := seen[id]; dup {
 				continue
 			}
-			sum, ok := sumByID[id]
+			idx, ok := idxByID[id]
 			if !ok {
 				return mcpui.ErrorResult("Card %q was not found on the active board.", id), PlanOutput{}, nil
 			}
-			full := fullByID[id]
-			if (tagFilter != "" && !domain.HasTag(full.Tags, tagFilter)) || !cardMatchesQuery(full, queryFilter) {
-				continue
-			}
 			seen[id] = struct{}{}
-			matched = append(matched, PlanCard{
-				CardSummary: sum,
-				TLDR:        extractCardTLDR(full.Description),
-			})
+			candidateIdx = append(candidateIdx, idx)
 		}
 	} else {
-		matched = make([]PlanCard, 0, len(snap.cards))
+		candidateIdx = make([]int, 0, len(snap.fullCards))
 		for i, full := range snap.fullCards {
 			if len(sourceColSet) > 0 {
 				if _, ok := sourceColSet[full.Column]; !ok {
 					continue
 				}
 			}
-			if (tagFilter != "" && !domain.HasTag(full.Tags, tagFilter)) || !cardMatchesQuery(full, queryFilter) {
-				continue
-			}
-			matched = append(matched, PlanCard{
-				CardSummary: snap.cards[i],
-				TLDR:        extractCardTLDR(full.Description),
-			})
+			candidateIdx = append(candidateIdx, i)
 		}
+	}
+
+	tagFilter := strings.TrimSpace(in.Tag)
+	queryFilter := strings.ToLower(strings.TrimSpace(in.Query))
+	matched := make([]PlanCard, 0, len(candidateIdx))
+	for _, idx := range candidateIdx {
+		full := snap.fullCards[idx]
+		if (tagFilter != "" && !domain.HasTag(full.Tags, tagFilter)) || !cardMatchesQuery(full, queryFilter) {
+			continue
+		}
+		matched = append(matched, PlanCard{
+			CardSummary: snap.cards[idx],
+			TLDR:        extractCardTLDR(full.Description),
+		})
 	}
 
 	limit := in.Limit
@@ -184,7 +164,6 @@ func (s *Server) handlePlan(ctx context.Context, _ *sdkmcp.CallToolRequest, in P
 		BacklogColumnLabel: backlogCol.Label,
 		ReadyColumnID:      readyCol.ID,
 		ReadyColumnLabel:   readyCol.Label,
-		Columns:            colSummaries,
 		Cards:              visible,
 		TotalMatching:      totalMatching,
 		RecommendedReady:   recReady,
@@ -238,19 +217,19 @@ func extractCardTLDR(desc string) string {
 	raw := strings.ReplaceAll(desc, "\r\n", "\n")
 	lines := strings.Split(raw, "\n")
 
-	// Try to collect prose right under a Goal / Summary / Context heading first.
-	if goal := extractSectionProse(lines, "goal", "summary", "tl;dr", "tldr", "overview"); goal != "" {
+	if goal := extractProse(lines, "goal", "summary", "tl;dr", "tldr", "overview"); goal != "" {
 		return truncateRunes(goal, maxPlanTLDRRunes)
 	}
-	// Otherwise fall back to the first non-heading, non-fence prose paragraph.
-	if first := extractFirstProse(lines); first != "" {
+	if first := extractProse(lines); first != "" {
 		return truncateRunes(first, maxPlanTLDRRunes)
 	}
 	return ""
 }
 
-func extractSectionProse(lines []string, headings ...string) string {
-	inSection := false
+// extractProse returns the first prose paragraph under any of headings, or the
+// first non-heading prose paragraph in lines when headings is empty.
+func extractProse(lines []string, headings ...string) string {
+	inSection := len(headings) == 0
 	inFence := false
 	var parts []string
 	for _, line := range lines {
@@ -263,15 +242,17 @@ func extractSectionProse(lines []string, headings ...string) string {
 			continue
 		}
 		if strings.HasPrefix(trimmed, "#") {
-			if inSection && len(parts) > 0 {
+			if len(parts) > 0 {
 				break
 			}
-			h := strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "#")))
-			inSection = false
-			for _, want := range headings {
-				if h == want || strings.HasPrefix(h, want+":") {
-					inSection = true
-					break
+			if len(headings) > 0 {
+				h := strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "#")))
+				inSection = false
+				for _, want := range headings {
+					if h == want || strings.HasPrefix(h, want+":") {
+						inSection = true
+						break
+					}
 				}
 			}
 			continue
@@ -279,46 +260,13 @@ func extractSectionProse(lines []string, headings ...string) string {
 		if !inSection {
 			continue
 		}
-		if trimmed == "" {
+		if trimmed == "" || (len(headings) == 0 && (trimmed == "---" || trimmed == "***")) {
 			if len(parts) > 0 {
 				break
 			}
 			continue
 		}
-		cleaned := cleanMarkdownInline(trimmed)
-		if cleaned != "" {
-			parts = append(parts, cleaned)
-			if utf8.RuneCountInString(strings.Join(parts, " ")) >= maxPlanTLDRRunes {
-				break
-			}
-		}
-	}
-	return strings.TrimSpace(strings.Join(parts, " "))
-}
-
-func extractFirstProse(lines []string) string {
-	inFence := false
-	var parts []string
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") {
-			inFence = !inFence
-			continue
-		}
-		if inFence || strings.HasPrefix(trimmed, "#") || trimmed == "---" || trimmed == "***" {
-			if len(parts) > 0 {
-				break
-			}
-			continue
-		}
-		if trimmed == "" {
-			if len(parts) > 0 {
-				break
-			}
-			continue
-		}
-		cleaned := cleanMarkdownInline(trimmed)
-		if cleaned != "" {
+		if cleaned := cleanMarkdownInline(trimmed); cleaned != "" {
 			parts = append(parts, cleaned)
 			if utf8.RuneCountInString(strings.Join(parts, " ")) >= maxPlanTLDRRunes {
 				break

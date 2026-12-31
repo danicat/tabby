@@ -84,35 +84,25 @@ type PlanInput struct {
 	Limit              int      `json:"limit,omitempty" jsonschema:"Maximum candidate cards to include across the planner tabs (default 30, max 60)."`
 }
 
-type PlanColumnSummary struct {
-	ID               string            `json:"id"`
-	Label            string            `json:"label"`
-	Mode             domain.ColumnMode `json:"mode"`
-	Count            int               `json:"count"`
-	RequiresApproval bool              `json:"requires_approval,omitempty"`
-	MarksDone        bool              `json:"marks_done,omitempty"`
-}
-
 type PlanCard struct {
 	domain.CardSummary
 	TLDR string `json:"tldr,omitempty"`
 }
 
 type PlanOutput struct {
-	Surface            string              `json:"surface"`
-	Title              string              `json:"title"`
-	Prompt             string              `json:"prompt,omitempty"`
-	Settings           domain.Settings     `json:"settings"`
-	BacklogColumnID    string              `json:"backlog_column_id"`
-	BacklogColumnLabel string              `json:"backlog_column_label"`
-	ReadyColumnID      string              `json:"ready_column_id"`
-	ReadyColumnLabel   string              `json:"ready_column_label"`
-	Columns            []PlanColumnSummary `json:"columns"`
-	Cards              []PlanCard          `json:"cards"`
-	TotalMatching      int                 `json:"total_matching"`
-	RecommendedReady   []string            `json:"recommended_ready,omitempty"`
-	RecommendedDiscuss []string            `json:"recommended_discuss,omitempty"`
-	Revision           uint64              `json:"revision"`
+	Surface            string          `json:"surface"`
+	Title              string          `json:"title"`
+	Prompt             string          `json:"prompt,omitempty"`
+	Settings           domain.Settings `json:"settings"`
+	BacklogColumnID    string          `json:"backlog_column_id"`
+	BacklogColumnLabel string          `json:"backlog_column_label"`
+	ReadyColumnID      string          `json:"ready_column_id"`
+	ReadyColumnLabel   string          `json:"ready_column_label"`
+	Cards              []PlanCard      `json:"cards"`
+	TotalMatching      int             `json:"total_matching"`
+	RecommendedReady   []string        `json:"recommended_ready,omitempty"`
+	RecommendedDiscuss []string        `json:"recommended_discuss,omitempty"`
+	Revision           uint64          `json:"revision"`
 }
 
 type QueryInput struct {

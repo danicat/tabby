@@ -42,6 +42,8 @@ import {
   type TagDef,
 } from '../types';
 import { FilterCombobox } from './FilterCombobox';
+import { createMarkdownClickHandler, ImageLightbox } from './markdownInteraction';
+import { PromptEditorForm } from './PromptEditorForm';
 import { PROMPTS_HINT } from './PromptsView';
 
 type SideView = 'cards' | 'prompts';
@@ -205,11 +207,7 @@ export function SidePaneView({
   const [rejectReason, setRejectReason] = useState('');
 
   // Prompts drawer editor state.
-  const [promptEditor, setPromptEditor] = useState<'closed' | 'new' | { edit: string }>('closed');
-  const [promptName, setPromptName] = useState('');
-  const [promptBody, setPromptBody] = useState('');
-  const [promptError, setPromptError] = useState<string | null>(null);
-  const [confirmDeletePrompt, setConfirmDeletePrompt] = useState(false);
+  const [promptEditor, setPromptEditor] = useState<'closed' | 'new' | { edit: PromptDef }>('closed');
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -420,76 +418,8 @@ export function SidePaneView({
     }
   };
 
-  const openNewPrompt = () => {
-    setPromptName('');
-    setPromptBody('');
-    setPromptError(null);
-    setConfirmDeletePrompt(false);
-    setPromptEditor('new');
-  };
-
-  const openEditPrompt = (prompt: PromptDef) => {
-    setPromptName(prompt.name);
-    setPromptBody(prompt.body);
-    setPromptError(null);
-    setConfirmDeletePrompt(false);
-    setPromptEditor({ edit: prompt.name });
-  };
-
-  const handleSavePromptForm = async (e: Event) => {
-    e.preventDefault();
-    const trimmedName = promptName.trim();
-    const trimmedBody = promptBody.trim();
-    if (!trimmedName) {
-      setPromptError('Enter a prompt name.');
-      return;
-    }
-    const previousName = typeof promptEditor === 'object' ? promptEditor.edit : undefined;
-    const duplicate = prompts.some((p) => {
-      if (previousName && p.name.toLowerCase() === previousName.toLowerCase()) return false;
-      return p.name.toLowerCase() === trimmedName.toLowerCase();
-    });
-    if (duplicate) {
-      setPromptError(`Prompt "${trimmedName}" already exists.`);
-      return;
-    }
-    if (!trimmedBody) {
-      setPromptError('Enter prompt text.');
-      return;
-    }
-    setBusyKey('save-prompt');
-    setPromptError(null);
-    try {
-      await onSavePrompt({
-        name: trimmedName,
-        body: trimmedBody,
-        previous_name: previousName,
-      });
-      setPromptEditor('closed');
-    } catch (err) {
-      setPromptError(err instanceof Error ? err.message : 'Could not save prompt.');
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleDeleteCurrentPrompt = async (name: string) => {
-    if (!confirmDeletePrompt) {
-      setConfirmDeletePrompt(true);
-      return;
-    }
-    setBusyKey('delete-prompt');
-    setPromptError(null);
-    try {
-      await onDeletePrompt(name);
-      setConfirmDeletePrompt(false);
-      setPromptEditor('closed');
-    } catch (err) {
-      setPromptError(err instanceof Error ? err.message : 'Could not delete prompt.');
-    } finally {
-      setBusyKey(null);
-    }
-  };
+  const openNewPrompt = () => setPromptEditor('new');
+  const openEditPrompt = (prompt: PromptDef) => setPromptEditor({ edit: prompt });
 
   const handleApproveWithGuard = async (cardId: string) => {
     setBusyKey(`approve:${cardId}`);
@@ -509,37 +439,10 @@ export function SidePaneView({
     }
   };
 
-  const handleMarkdownClick = (e: MouseEvent) => {
-    const target = e.target as HTMLElement | null;
-    if (!target) return;
-    const imgBtn = target.closest<HTMLElement>('[data-lightbox]');
-    if (imgBtn) {
-      e.preventDefault();
-      const src = imgBtn.getAttribute('data-lightbox');
-      if (src) setLightboxUrl(src);
-      return;
-    }
-    const anchor = target.closest<HTMLAnchorElement>('a[href]');
-    if (anchor) {
-      const href = anchor.getAttribute('href') ?? '';
-      if (/^https?:\/\//i.test(href)) {
-        e.preventDefault();
-        void client
-          .openExternalLink(href)
-          .then((opened) => {
-            if (!opened) {
-              onNotify('info', `External links are disabled in this view. Copy URL: ${href}`);
-            }
-          })
-          .catch((err) =>
-            onNotify(
-              'danger',
-              err instanceof Error ? err.message : 'Could not open external link.',
-            ),
-          );
-      }
-    }
-  };
+  const handleMarkdownClick = useMemo(
+    () => createMarkdownClickHandler(client, onNotify, setLightboxUrl),
+    [client, onNotify],
+  );
 
   const handleConfirmReject = async (cardId: string) => {
     const trimmed = rejectReason.trim();
@@ -942,96 +845,17 @@ export function SidePaneView({
             )}
           </div>
         ) : view === 'prompts' && showPrompts ? (
-          <div class="tabby-sp-roles">
+          <div class="tabby-sp-prompts">
             {promptEditor !== 'closed' ? (
-              <form
-                class="tabby-sp-role-card"
-                onSubmit={(e) => void handleSavePromptForm(e)}
-                noValidate
-              >
-                <div class="tabby-sp-role-head">
-                  <span class="tabby-sp-role-title">
-                    {promptEditor === 'new' ? 'New prompt' : `Edit ${promptEditor.edit}`}
-                  </span>
-                  <button
-                    type="button"
-                    class="kit-btn kit-btn-ghost tabby-sm-btn"
-                    disabled={busyKey !== null}
-                    onClick={() => setPromptEditor('closed')}
-                  >
-                    Back
-                  </button>
-                </div>
-
-                {promptError && (
-                  <div class="kit-notice-banner kit-notice-banner-danger" role="alert">
-                    <span class="kit-notice-banner-text">{promptError}</span>
-                  </div>
-                )}
-
-                <label class="kit-field">
-                  <span class="kit-label">Name *</span>
-                  <input
-                    type="text"
-                    class="kit-input"
-                    placeholder="e.g. PO: Game Studio"
-                    value={promptName}
-                    disabled={busyKey !== null}
-                    required
-                    onInput={(e) => {
-                      setPromptName((e.target as HTMLInputElement).value);
-                      if (promptError) setPromptError(null);
-                    }}
-                  />
-                </label>
-
-                <label class="kit-field">
-                  <span class="kit-label">Prompt *</span>
-                  <textarea
-                    class="kit-input tabby-textarea"
-                    rows={6}
-                    placeholder="Write a reusable prompt to send or attach to the current chat."
-                    value={promptBody}
-                    disabled={busyKey !== null}
-                    required
-                    onInput={(e) => {
-                      setPromptBody((e.target as HTMLTextAreaElement).value);
-                      if (promptError) setPromptError(null);
-                    }}
-                  />
-                </label>
-
-                <div class="tabby-sp-role-actions">
-                  {promptEditor !== 'new' && (
-                    <button
-                      type="button"
-                      class="kit-btn kit-btn-danger tabby-sm-btn"
-                      disabled={busyKey !== null}
-                      onClick={() => void handleDeleteCurrentPrompt(promptEditor.edit)}
-                    >
-                      {confirmDeletePrompt ? 'Confirm delete?' : 'Delete'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    class="kit-btn tabby-sm-btn"
-                    disabled={busyKey !== null}
-                    onClick={() => {
-                      setConfirmDeletePrompt(false);
-                      setPromptEditor('closed');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    class="kit-btn kit-btn-primary tabby-sm-btn"
-                    disabled={busyKey !== null}
-                  >
-                    {busyKey === 'save-prompt' ? 'Saving...' : 'Save'}
-                  </button>
-                </div>
-              </form>
+              <PromptEditorForm
+                key={promptEditor === 'new' ? 'new' : promptEditor.edit.name}
+                mode={promptEditor}
+                prompts={prompts}
+                compact
+                onSave={onSavePrompt}
+                onDelete={onDeletePrompt}
+                onCancel={() => setPromptEditor('closed')}
+              />
             ) : (
               <>
                 <div class="tabby-sp-prompt-head">
@@ -1052,9 +876,9 @@ export function SidePaneView({
                   </div>
                 ) : (
                   prompts.map((p) => (
-                    <article key={p.name} class="tabby-sp-role-card">
-                      <div class="tabby-sp-role-head">
-                        <span class="tabby-sp-role-title">{p.name}</span>
+                    <article key={p.name} class="tabby-sp-prompt-card">
+                      <div class="tabby-sp-prompt-head-row">
+                        <span class="tabby-sp-prompt-title">{p.name}</span>
                         <button
                           type="button"
                           class="kit-btn kit-btn-ghost tabby-xs-btn"
@@ -1063,8 +887,8 @@ export function SidePaneView({
                           Edit
                         </button>
                       </div>
-                      <p class="tabby-sp-role-brief">{p.body}</p>
-                      <div class="tabby-sp-role-actions">
+                      <p class="tabby-sp-prompt-body">{p.body}</p>
+                      <div class="tabby-sp-prompt-actions">
                         {client.canUpdateModelContext() && (
                           <button
                             type="button"
@@ -1188,30 +1012,7 @@ export function SidePaneView({
           </footer>
         </div>
       )}
-      {lightboxUrl && (
-        <div
-          class="tabby-lightbox-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Image preview"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <img
-            src={lightboxUrl}
-            alt="Preview"
-            class="tabby-lightbox-img"
-            onClick={(e) => e.stopPropagation()}
-          />
-          <button
-            type="button"
-            class="kit-btn kit-btn-icon tabby-lightbox-close"
-            aria-label="Close image preview"
-            onClick={() => setLightboxUrl(null)}
-          >
-            <IconClose size={16} />
-          </button>
-        </div>
-      )}
+      <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
     </div>
   );
 }

@@ -827,27 +827,9 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 		}
 
 		removedBlobs := make(map[string]string)
-		nextCardMedia := make([]domain.MediaRef, 0, len(c.Media))
-		for _, m := range c.Media {
-			if _, drop := targetSet[m.BlobID]; drop {
-				if _, seen := removedBlobs[m.BlobID]; !seen {
-					name := strings.TrimSpace(m.FileName)
-					if name == "" {
-						name = m.BlobID
-					}
-					removedBlobs[m.BlobID] = name
-				}
-				continue
-			}
-			nextCardMedia = append(nextCardMedia, m)
-		}
-
-		for i := range c.Events {
-			if len(c.Events[i].Media) == 0 {
-				continue
-			}
-			filtered := make([]domain.MediaRef, 0, len(c.Events[i].Media))
-			for _, m := range c.Events[i].Media {
+		filterMedia := func(items []domain.MediaRef) []domain.MediaRef {
+			out := make([]domain.MediaRef, 0, len(items))
+			for _, m := range items {
 				if _, drop := targetSet[m.BlobID]; drop {
 					if _, seen := removedBlobs[m.BlobID]; !seen {
 						name := strings.TrimSpace(m.FileName)
@@ -858,9 +840,17 @@ func (s *Store) RemoveCardMedia(ctx context.Context, cardID string, blobIDs []st
 					}
 					continue
 				}
-				filtered = append(filtered, m)
+				out = append(out, m)
 			}
-			if len(filtered) != len(c.Events[i].Media) {
+			return out
+		}
+
+		nextCardMedia := filterMedia(c.Media)
+		for i := range c.Events {
+			if len(c.Events[i].Media) == 0 {
+				continue
+			}
+			if filtered := filterMedia(c.Events[i].Media); len(filtered) != len(c.Events[i].Media) {
 				c.Events[i].Media = filtered
 			}
 		}

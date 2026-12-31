@@ -1102,21 +1102,22 @@ func TestTagsMCPConfigSyncAndNotifications(t *testing.T) {
 		t.Fatalf("Subscribe(board): %v", err)
 	}
 
-	// open_tabby, tabby_query, tabby_config(list_tags/get), and app_sync start with empty non-nil tags.
+	defaultTagCount := len(domain.DefaultTags())
+	// open_tabby, tabby_query, tabby_config(list_tags/get), and app_sync start with DefaultTags.
 	res, openOut := callToolJSON[tabbymcp.OpenTabbyOutput](t, sess, "open_tabby", map[string]any{})
-	if res.IsError || openOut.Tags == nil || len(openOut.Tags) != 0 {
-		t.Fatalf("expected empty tags from open_tabby, got %+v err=%+v", openOut.Tags, res)
+	if res.IsError || len(openOut.Tags) != defaultTagCount {
+		t.Fatalf("expected %d default tags from open_tabby, got %+v err=%+v", defaultTagCount, openOut.Tags, res)
 	}
 	res, qOut := callToolJSON[tabbymcp.QueryOutput](t, sess, "tabby_query", map[string]any{"view": "board"})
-	if res.IsError || qOut.Tags == nil || len(*qOut.Tags) != 0 {
-		t.Fatalf("expected empty tags from tabby_query, got %+v", qOut.Tags)
+	if res.IsError || qOut.Tags == nil || len(*qOut.Tags) != defaultTagCount {
+		t.Fatalf("expected %d default tags from tabby_query, got %+v", defaultTagCount, qOut.Tags)
 	}
 	res, listOut := callToolJSON[tabbymcp.ConfigOutput](t, sess, "tabby_config", map[string]any{"action": "list_tags"})
-	if res.IsError || !listOut.OK || listOut.Tags == nil || len(*listOut.Tags) != 0 {
+	if res.IsError || !listOut.OK || listOut.Tags == nil || len(*listOut.Tags) != defaultTagCount {
 		t.Fatalf("list_tags failed: %+v %+v", res, listOut)
 	}
 	res, sync0 := callToolJSON[tabbymcp.AppSyncOutput](t, sess, "app_sync", map[string]any{})
-	if res.IsError || !sync0.Changed || sync0.Tags == nil || len(*sync0.Tags) != 0 {
+	if res.IsError || !sync0.Changed || sync0.Tags == nil || len(*sync0.Tags) != defaultTagCount {
 		t.Fatalf("initial app_sync tags mismatch: %+v", sync0)
 	}
 
@@ -1150,7 +1151,7 @@ func TestTagsMCPConfigSyncAndNotifications(t *testing.T) {
 		"tag_background":  "#2563EB",
 		"tag_description": "User interface work",
 	})
-	if res.IsError || !saveOut.OK || saveOut.Tag == nil || saveOut.Tags == nil || len(*saveOut.Tags) != 1 {
+	if res.IsError || !saveOut.OK || saveOut.Tag == nil || saveOut.Tags == nil || len(*saveOut.Tags) != defaultTagCount+1 {
 		t.Fatalf("save_tag failed: %+v %+v", res, saveOut)
 	}
 	if saveOut.Tag.Name != "Area/UI" || saveOut.Tag.Color != "#ffffff" || saveOut.Tag.Background != "#2563eb" || saveOut.Tag.Description != "User interface work" {
@@ -1175,7 +1176,7 @@ func TestTagsMCPConfigSyncAndNotifications(t *testing.T) {
 		"since_revision":          syncPreTag.Revision,
 		"since_settings_revision": syncPreTag.SettingsRevision,
 	})
-	if res.IsError || !sync1.Changed || sync1.Tags == nil || len(*sync1.Tags) != 1 || (*sync1.Tags)[0].Name != "Area/UI" {
+	if res.IsError || !sync1.Changed || sync1.Tags == nil || len(*sync1.Tags) != defaultTagCount+1 || (*sync1.Tags)[0].Name != "Area/UI" {
 		t.Fatalf("app_sync after save_tag mismatch: %+v", sync1)
 	}
 
@@ -1188,8 +1189,8 @@ func TestTagsMCPConfigSyncAndNotifications(t *testing.T) {
 	if err := json.Unmarshal([]byte(boardRes.Contents[0].Text), &resPayload); err != nil {
 		t.Fatalf("unmarshal board resource: %v", err)
 	}
-	if tagsArr, ok := resPayload["tags"].([]any); !ok || len(tagsArr) != 1 {
-		t.Fatalf("expected 1 tag in tabby://board resource, got %+v", resPayload["tags"])
+	if tagsArr, ok := resPayload["tags"].([]any); !ok || len(tagsArr) != defaultTagCount+1 {
+		t.Fatalf("expected %d tags in tabby://board resource, got %+v", defaultTagCount+1, resPayload["tags"])
 	}
 
 	// delete_tag removes definition, bumps revision, leaves card tag untouched, and app_sync pushes removal.
@@ -1197,14 +1198,14 @@ func TestTagsMCPConfigSyncAndNotifications(t *testing.T) {
 		"action":   "delete_tag",
 		"tag_name": "area/ui",
 	})
-	if res.IsError || !delOut.OK || delOut.Tags == nil || len(*delOut.Tags) != 0 {
+	if res.IsError || !delOut.OK || delOut.Tags == nil || len(*delOut.Tags) != defaultTagCount {
 		t.Fatalf("delete_tag failed: %+v %+v", res, delOut)
 	}
 	res, sync2 := callToolJSON[tabbymcp.AppSyncOutput](t, sess, "app_sync", map[string]any{
 		"since_revision":          sync1.Revision,
 		"since_settings_revision": sync1.SettingsRevision,
 	})
-	if res.IsError || !sync2.Changed || sync2.Tags == nil || len(*sync2.Tags) != 0 {
+	if res.IsError || !sync2.Changed || sync2.Tags == nil || len(*sync2.Tags) != defaultTagCount {
 		t.Fatalf("app_sync after delete_tag mismatch: %+v", sync2)
 	}
 
@@ -1485,7 +1486,7 @@ func TestReadablePlainTextForAllReadTools(t *testing.T) {
 		"in_progress | Execute | automatic | play | false | false | in_progress | ready | 5 | gemini-4-neon | unit-tests",
 		"## Workflows (",
 		"- custom_check: Custom Check",
-		"## Tags (1)",
+		"## Tags (",
 		"- bug: #ffffff/#dc2626 - Defect report",
 	} {
 		if !strings.Contains(cfgText, want) {

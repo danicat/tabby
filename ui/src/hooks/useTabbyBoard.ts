@@ -727,7 +727,6 @@ export function useTabbyBoard({
       revisionRef.current = res.board.revision;
     }
     notify('success', `Saved prompt ${input.name}.`);
-    await refreshBoard();
   };
 
   const handleDeletePrompt = async (name: string) => {
@@ -740,7 +739,6 @@ export function useTabbyBoard({
       revisionRef.current = res.board.revision;
     }
     notify('success', `Removed prompt ${name}.`);
-    await refreshBoard();
   };
 
   const handleUpdateCardPairing = async (

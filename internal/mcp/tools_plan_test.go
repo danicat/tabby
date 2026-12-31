@@ -139,8 +139,8 @@ func TestTabbyPlanDefaultsTLDRAndValidation(t *testing.T) {
 		t.Fatalf("replace custom columns failed: %+v", rCols)
 	}
 	rCustom, customOut := callToolJSON[tabbymcp.PlanOutput](t, sess2, "tabby_plan", map[string]any{})
-	if rCustom.IsError || len(customOut.Columns) != 3 {
-		t.Fatalf("custom board plan failed: err=%v cols=%+v", rCustom.IsError, customOut.Columns)
+	if rCustom.IsError {
+		t.Fatalf("custom board plan failed: err=%v", rCustom.IsError)
 	}
 	if customOut.BacklogColumnID != "inbox" || customOut.ReadyColumnID != "inbox" {
 		t.Fatalf("custom planning columns = (%q, %q), want (inbox, inbox) without targeting automatic column", customOut.BacklogColumnID, customOut.ReadyColumnID)

@@ -247,9 +247,6 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		if err != nil {
 			return toolErr[ConfigOutput](err)
 		}
-		if prompts == nil {
-			prompts = []domain.Prompt{}
-		}
 		rev := s.settingsRev.Load()
 		return mcpui.StructuredResult(
 			formatConfigGetText(settings, rev, b, workspaces, workflows, tags, prompts),
@@ -360,9 +357,6 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		prompts, err := s.repo.ListPrompts(ctx)
 		if err != nil {
 			return toolErr[ConfigOutput](err)
-		}
-		if prompts == nil {
-			prompts = []domain.Prompt{}
 		}
 		return mcpui.StructuredResult(
 			fmt.Sprintf("Updated Tabby config (board revision %d, settings revision %d).", b.Revision, settingsRev),
@@ -602,9 +596,6 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		if err != nil {
 			return toolErr[ConfigOutput](err)
 		}
-		if prompts == nil {
-			prompts = []domain.Prompt{}
-		}
 		return mcpui.StructuredResult(
 			formatPromptsListText(prompts),
 			ConfigOutput{OK: true, Prompts: &prompts},
@@ -626,9 +617,6 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		prompts, err := s.repo.ListPrompts(ctx)
 		if err != nil {
 			return toolErr[ConfigOutput](err)
-		}
-		if prompts == nil {
-			prompts = []domain.Prompt{}
 		}
 		return mcpui.StructuredResult(
 			fmt.Sprintf("Saved prompt %q (board revision %d).", saved.Name, b.Revision),
@@ -652,9 +640,6 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		prompts, err := s.repo.ListPrompts(ctx)
 		if err != nil {
 			return toolErr[ConfigOutput](err)
-		}
-		if prompts == nil {
-			prompts = []domain.Prompt{}
 		}
 		return mcpui.StructuredResult(
 			fmt.Sprintf("Deleted prompt %q (board revision %d).", strings.TrimSpace(in.PromptName), b.Revision),

@@ -624,13 +624,13 @@ func TestTagsEmptySaveUpdateDeleteAndNoCardMutation(t *testing.T) {
 	s, dataDir, _ := newTestStore(t)
 	ctx := context.Background()
 
-	// Before tags.yaml exists, ListTags returns an empty slice and does not create tags.yaml.
+	// Before tags.yaml exists, ListTags returns DefaultTags and does not create tags.yaml.
 	initial, err := s.ListTags(ctx)
 	if err != nil {
 		t.Fatalf("ListTags initial: %v", err)
 	}
-	if initial == nil || len(initial) != 0 {
-		t.Fatalf("expected empty non-nil tags slice, got %#v", initial)
+	if len(initial) != len(domain.DefaultTags()) {
+		t.Fatalf("expected %d default tags, got %d (%#v)", len(domain.DefaultTags()), len(initial), initial)
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "tags.yaml")); !os.IsNotExist(err) {
 		t.Fatal("ListTags should not create tags.yaml on read")
@@ -670,8 +670,9 @@ func TestTagsEmptySaveUpdateDeleteAndNoCardMutation(t *testing.T) {
 	if _, err := s.SaveTag(ctx, domain.TagDef{Name: "alpha:one", Color: "#000000"}); err != nil {
 		t.Fatalf("SaveTag alpha: %v", err)
 	}
+	defaultCount := len(domain.DefaultTags())
 	list, err := s.ListTags(ctx)
-	if err != nil || len(list) != 2 || list[0].Name != "alpha:one" || list[1].Name != "Zeta/Tag" {
+	if err != nil || len(list) != defaultCount+2 || list[0].Name != "alpha:one" || list[len(list)-1].Name != "Zeta/Tag" {
 		t.Fatalf("expected alphabetically sorted tags, got %+v err=%v", list, err)
 	}
 
@@ -712,7 +713,7 @@ func TestTagsEmptySaveUpdateDeleteAndNoCardMutation(t *testing.T) {
 		t.Fatalf("DeleteTag should bump board revision: %d -> %d", revBeforeDel, revAfterDel)
 	}
 	remaining, err := s.ListTags(ctx)
-	if err != nil || len(remaining) != 1 || remaining[0].Name != "alpha:one" {
+	if err != nil || len(remaining) != defaultCount+1 || remaining[0].Name != "alpha:one" {
 		t.Fatalf("unexpected tags after delete: %+v err=%v", remaining, err)
 	}
 	afterCard, err := s.GetCard(ctx, card.ID)

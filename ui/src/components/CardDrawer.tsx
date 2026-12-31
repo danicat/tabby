@@ -31,7 +31,7 @@ import {
   IconTrash,
 } from '../icons';
 import { renderMarkdown } from '../markdown';
-import { isSafeHttpUrl, TabbyClient, ToolError } from '../mcp';
+import { TabbyClient, ToolError } from '../mcp';
 import { buildTagMap, renderTagPill } from '../tags';
 import {
   workspaceBasename,
@@ -50,6 +50,7 @@ import {
 } from '../types';
 import type { ConfirmRequest } from './ConfirmDialog';
 import { DependencyPicker } from './DependencyPicker';
+import { createMarkdownClickHandler } from './markdownInteraction';
 import { RunInspector, type RunInspectorTab } from './RunInspector';
 import { WorkspaceBadge } from './SharedControls';
 import { TagPicker } from './TagPicker';
@@ -508,40 +509,10 @@ export function CardDrawer({
     }
   };
 
-  const handleMarkdownClick = (e: MouseEvent) => {
-    const target = e.target as HTMLElement | null;
-    if (!target) return;
-    const imgBtn = target.closest<HTMLElement>('[data-lightbox]');
-    if (imgBtn) {
-      e.preventDefault();
-      const src = imgBtn.getAttribute('data-lightbox');
-      if (src) setLightboxUrl(src);
-      return;
-    }
-    const anchor = target.closest<HTMLAnchorElement>('a[href]');
-    if (anchor) {
-      e.preventDefault();
-      const href = anchor.getAttribute('href') ?? '';
-      if (isSafeHttpUrl(href)) {
-        void client
-          .openExternalLink(href)
-          .then((opened) => {
-            if (!opened) {
-              onNotify(
-                'info',
-                `External links are disabled in this view. Copy URL: ${href}`,
-              );
-            }
-          })
-          .catch((err) =>
-            onNotify(
-              'danger',
-              err instanceof Error ? err.message : 'Could not open external link.',
-            ),
-          );
-      }
-    }
-  };
+  const handleMarkdownClick = useMemo(
+    () => createMarkdownClickHandler(client, onNotify, setLightboxUrl),
+    [client, onNotify],
+  );
 
   const handleDelete = () => {
     if (!card) return;

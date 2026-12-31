@@ -35,7 +35,9 @@ func (s *Store) readTagsLocked() ([]domain.TagDef, error) {
 	raw, err := os.ReadFile(s.tagsPath())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []domain.TagDef{}, nil
+			defs := domain.DefaultTags()
+			sortTags(defs)
+			return defs, nil
 		}
 		return nil, err
 	}

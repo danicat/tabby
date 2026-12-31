@@ -3100,7 +3100,14 @@ span.tabby-chip-tag {
 
 .tabby-media-img-btn { display: block; }
 
-.tabby-media-img,
+.tabby-media-img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  background-color: var(--ui-bg);
+}
+
 .tabby-media-video-btn {
   position: relative;
   display: flex;
@@ -5424,7 +5431,7 @@ body.tabby-inline-mode {
 
 .tabby-sp-lanes,
 .tabby-sp-detail,
-.tabby-sp-roles {
+.tabby-sp-prompts {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -5619,7 +5626,7 @@ body.tabby-inline-mode {
 
 .tabby-sp-review-bar,
 .tabby-sp-reject-actions,
-.tabby-sp-role-actions {
+.tabby-sp-prompt-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -5658,7 +5665,7 @@ body.tabby-inline-mode {
   align-items: flex-start;
 }
 
-.tabby-sp-role-card {
+.tabby-sp-prompt-card {
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -5668,20 +5675,20 @@ body.tabby-inline-mode {
   background-color: var(--ui-card-bg);
 }
 
-.tabby-sp-role-head {
+.tabby-sp-prompt-head-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.tabby-sp-role-title {
+.tabby-sp-prompt-title {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--ui-text);
 }
 
-.tabby-sp-role-brief {
+.tabby-sp-prompt-body {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;

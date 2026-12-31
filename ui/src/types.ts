@@ -234,15 +234,6 @@ export interface OpenTabbyPayload {
 
 export type PlanBucket = 'backlog' | 'ready' | 'discuss';
 
-export interface PlanColumnSummary {
-  id: string;
-  label: string;
-  mode: ColumnMode;
-  count: number;
-  requires_approval?: boolean;
-  marks_done?: boolean;
-}
-
 export interface PlanCard extends CardSummary {
   tldr?: string;
 }
@@ -256,7 +247,6 @@ export interface PlanPayload {
   backlog_column_label: string;
   ready_column_id: string;
   ready_column_label: string;
-  columns: PlanColumnSummary[];
   cards: PlanCard[];
   total_matching: number;
   recommended_ready?: string[];

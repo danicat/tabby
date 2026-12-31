@@ -286,12 +286,14 @@ func DefaultWorkflows() []Workflow {
 				"",
 				"Confirm the workspace matches the task, no secrets or unintended files are staged, license headers and compliance checks pass, and the project's build and test checks are green.",
 				"",
-				"If this workspace is a Git repository, commit verified changes cleanly. When a Git remote is configured, push, confirm CI passes, and fast-forward the primary local checkout if running from a local worktree. When no remote exists, keep the local commit and note it. Never create version tags or cut public releases.",
+				"If this workspace is a Git repository, commit verified changes cleanly. When a Git remote is configured, push, confirm CI passes, and fast-forward the primary local checkout if running from a local worktree. When no remote exists, keep the local commit and note it. For normal cards, never create version tags or cut public releases.",
+				"",
+				"Only when the card carries the `release` tag: verify the default branch is clean, synced with origin, and green; create the approved annotated Git version tag matching the repository's existing tag convention (for example `vX.Y.Z`); push both the commit and the tag (`git push && git push origin <tag>`); confirm CI and any tag-triggered release workflow pass; and create a GitHub Release with the approved plain-English release notes only if no tag-triggered release workflow already creates one.",
 				"",
 				"If the repository builds an installed CLI, service, or plugin on this machine, rebuild and restart or reload it so the running process matches the committed code, and verify it responds cleanly. Never disable the process running your own session; verify the rebuilt binary directly and include the reload command in your summary.",
 				"",
 				"In your final summary (2 to 4 plain-English lines, verdict first):",
-				"- Pass once shipped and verified; include the commit hash (if Git), CI/test status, and reload confirmation when applicable.",
+				"- Pass once shipped and verified; include the commit hash (if Git), version tag and release URL (when tagged), CI/test status, and reload confirmation when applicable.",
 				"- Report blocked only for real technical, security, compliance, or environment failures. Never block citing missing commit or push permission.",
 			}, "\n"),
 		},
@@ -307,6 +309,49 @@ func DefaultWorkflows() []Workflow {
 				"- Pass confirming the workspace is clean, citing the latest commit hash (if Git) and any follow-up items.",
 				"- Report blocked only if leftover broken files or unresolved errors still require cleanup.",
 			}, "\n"),
+		},
+	}
+}
+
+// DefaultTags returns the starter tag styles and worker prompt definitions
+// shipped with a fresh Tabby board. Users can edit or delete any tag freely.
+func DefaultTags() []TagDef {
+	return []TagDef{
+		{
+			Name:        "blocked",
+			Color:       "#8a2542",
+			Background:  "#fce9ee",
+			Description: "This card should not be executed until the blocking condition is lifted.",
+		},
+		{
+			Name:        "bug",
+			Color:       "#fff5f5",
+			Background:  "#fa0000",
+			Description: "Reproduce the bug first (prefer a failing automated test when practical), isolate the root cause, and apply the smallest clean fix without unrelated refactors. Verify the reproduction passes and existing checks stay green.",
+		},
+		{
+			Name:        "feature",
+			Color:       "#1d4ed8",
+			Background:  "#dbeafe",
+			Description: "Implement strictly what the acceptance criteria require without scope creep or unrelated refactors. Cover new behavior with automated tests where appropriate and keep existing checks green.",
+		},
+		{
+			Name:        "no-code",
+			Color:       "#4c1d95",
+			Background:  "#ede9fe",
+			Description: "Non-code task (writing, planning, editorial, or operational work). Deliver the requested written artifact, outline, or decision directly in the card notes or target workspace files; do not require code diffs, build checks, or Git commits unless the card explicitly asks for them.",
+		},
+		{
+			Name:        "release",
+			Color:       "#065f46",
+			Background:  "#d1fae5",
+			Description: "Release bundle task targeting the repository's default branch. In Execute: inspect git log since the last tag, confirm the requested patch or minor version bump matches the repository's existing tag convention, update version manifests and CHANGELOG.md if present, post concise plain-English release notes in the card comments, run project and compliance checks, and commit release-prep changes locally without creating a tag or pushing yet. If unrelated uncommitted files exist in the working tree, stop and report blocked instead of committing or discarding them. In QA: audit every item in the release notes against actual commits since the last tag, verify version manifests match the target version, verify no tag was created prematurely, and confirm all checks pass. In Deploy: push the verified commit, create and push the annotated Git tag, confirm CI passes, and create a GitHub Release with the approved notes only if no tag-triggered release workflow already creates one.",
+		},
+		{
+			Name:        "spike",
+			Color:       "#6b4d0c",
+			Background:  "#fcf5d6",
+			Description: "Spikes are exploratory tasks designed to reduce the uncertainty of a given problem space by answering questions, proposing options, and weighing tradeoffs (including mockups or prototypes when helpful). Deliver clear written findings and recommendations; code changes and Git commits are optional unless the acceptance criteria explicitly ask for them.",
 		},
 	}
 }

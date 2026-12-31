@@ -34,7 +34,6 @@ import type {
   NotePayload,
   OpenTabbyPayload,
   PlanPayload,
-  PromptDef,
   QueryCardPayload,
   QueryRunsPayload,
   SaveMediaPayload,
@@ -159,7 +158,7 @@ export class TabbyClient {
       try {
         const parsed = parseStructured<Record<string, unknown>>(result);
         if (parsed && typeof parsed === 'object') {
-          if (parsed.surface === 'plan' && Array.isArray(parsed.columns) && Array.isArray(parsed.cards)) {
+          if (parsed.surface === 'plan' && Array.isArray(parsed.cards)) {
             this.callbacks.onPlanPayload?.(parsed as unknown as PlanPayload);
             return;
           }

@@ -254,6 +254,12 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
     setNewItems([]);
   };
 
+  const pendingSummary: string[] = [];
+  if (changes.toReady.length > 0) pendingSummary.push(`${changes.toReady.length} -> ${readyLabel}`);
+  if (changes.toBacklog.length > 0) pendingSummary.push(`${changes.toBacklog.length} -> ${backlogLabel}`);
+  if (changes.toDiscuss.length > 0) pendingSummary.push(`${changes.toDiscuss.length} Discuss`);
+  if (changes.newItems.length > 0) pendingSummary.push(`+${changes.newItems.length} New`);
+
   const handleSend = async (e: Event) => {
     e.preventDefault();
     if (locked || sending || (changes.totalActions === 0 && !note.trim())) return;
@@ -262,12 +268,9 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
     try {
       const envelope = buildPlanEnvelope(payload, buckets, newItems, note);
       await client.sendMessage(envelope);
-      const parts: string[] = [];
-      if (changes.toReady.length > 0) parts.push(`${changes.toReady.length} -> ${readyLabel}`);
-      if (changes.toBacklog.length > 0) parts.push(`${changes.toBacklog.length} -> ${backlogLabel}`);
-      if (changes.toDiscuss.length > 0) parts.push(`${changes.toDiscuss.length} Discuss`);
-      if (changes.newItems.length > 0) parts.push(`+${changes.newItems.length} New`);
-      setSentReceipt(parts.length > 0 ? `Plan sent · ${parts.join(' · ')}` : 'Plan sent to chat');
+      setSentReceipt(
+        pendingSummary.length > 0 ? `Plan sent · ${pendingSummary.join(' · ')}` : 'Plan sent to chat',
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -279,12 +282,6 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
     }
   };
 
-  const pendingSummary: string[] = [];
-  if (changes.toReady.length > 0) pendingSummary.push(`${changes.toReady.length} -> ${readyLabel}`);
-  if (changes.toBacklog.length > 0) pendingSummary.push(`${changes.toBacklog.length} -> ${backlogLabel}`);
-  if (changes.toDiscuss.length > 0) pendingSummary.push(`${changes.toDiscuss.length} Discuss`);
-  if (changes.newItems.length > 0) pendingSummary.push(`+${changes.newItems.length} New`);
-
   const tabs: { id: PlanBucket; label: string; count: number }[] = [
     { id: 'backlog', label: backlogLabel, count: grouped.backlog.length },
     { id: 'ready', label: readyLabel, count: grouped.ready.length },
@@ -292,7 +289,7 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
   ];
 
   return (
-    <div ref={rootRef} class={`tabby-inline-plan${locked ? ' is-locked' : ''}`}>
+    <div ref={rootRef} class="tabby-inline-plan">
       <header class="tabby-inline-head">
         <div class="tabby-inline-brand">
           <TabbyLogo filterId="tabby-inline-halo" size={20} />
@@ -308,7 +305,7 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                class={`tabby-inline-tab is-${tab.id}${selected ? ' is-active' : ''}`}
+                class={`tabby-inline-tab${selected ? ' is-active' : ''}`}
                 onClick={() => setActiveTab(tab.id)}
               >
                 <span>{tab.label}</span>
