@@ -3,7 +3,7 @@ module github.com/danicat/tabby
 go 1.26
 
 require (
-	github.com/danicat/mcp-app-kit v0.5.0
+	github.com/danicat/mcp-app-kit v0.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	golang.org/x/sys v0.43.0
 	gopkg.in/yaml.v3 v3.0.1

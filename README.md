@@ -70,7 +70,7 @@ Everything available in the UI is also exposed to your Antigravity chat agent th
 | Tool | Purpose |
 | :--- | :--- |
 | `open_tabby` | Open the Tabby board UI and return columns, cards, workspaces, workflows, tags, attention items, and active runs. |
-| `tabby_plan` | Render an interactive inline planning checklist directly in chat to review board counts, select cards, choose a target column, and send your plan back to the agent. |
+| `tabby_plan` | Render a compact 3-tab inline planner (`Backlog`, `Ready`, `Discuss`) directly in chat so you can move cards between tabs, add new ideas to discuss, and send your plan back to the agent. |
 | `tabby_query` | Read filtered or paged board state, a full card with event history, or live run prompts, conversations, and logs. |
 | `tabby_card` | Create, update, move, reorder, delete, clear completed columns, cancel an active run, or retry a card. |
 | `tabby_note` | Add plain-English comments or streaming file attachments from disk (up to 5 MiB for inline base64). |
@@ -114,3 +114,13 @@ Licensed under the [Apache License, Version 2.0](LICENSE).
 ## Disclaimer
 
 This is not an officially supported Google product.
+
+---
+
+<p align="center">
+  <a href="https://github.com/danicat/speedgrapher">← Speedgrapher</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="https://danicat.dev">=^.^= Cat-Verse Plugins</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="https://github.com/danicat/catwalk">Catwalk →</a>
+</p>

@@ -8,7 +8,7 @@
     "test": "npm run typecheck && npm run build && node --test test/markdown.test.mjs"
   },
   "dependencies": {
-    "@danicat/mcp-app-kit-ui": "https://github.com/danicat/mcp-app-kit/releases/download/v0.5.1/mcp-app-kit-ui-0.5.1.tgz",
+    "@danicat/mcp-app-kit-ui": "https://github.com/danicat/mcp-app-kit/releases/download/v0.6.0/mcp-app-kit-ui-0.6.0.tgz",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "preact": "^10.26.4"
   },

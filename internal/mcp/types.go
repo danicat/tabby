@@ -13,6 +13,7 @@ import (
 
 const (
 	AppResourceURI      = "ui://tabby/app.html"
+	PlanResourceURI     = "ui://tabby/plan.html"
 	defaultMediaChunk   = 524288  // 512 KiB
 	maxMediaChunkBytes  = 1048576 // 1 MiB
 	maxUploadChunkBytes = 524288  // 512 KiB

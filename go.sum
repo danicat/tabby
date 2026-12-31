@@ -1,5 +1,5 @@
-github.com/danicat/mcp-app-kit v0.5.0 h1:sCrkIXrS+X9N/78VY89zAnaXuYNDF7N/+Plc55u14ZI=
-github.com/danicat/mcp-app-kit v0.5.0/go.mod h1:j+ewjpVbnQ6KMNWxeQqENXuFXkU6MMxTAOVLCKGLEds=
+github.com/danicat/mcp-app-kit v0.6.0 h1:CEX3LDxQWPeAM5S2nRCNu/h9b7yoEHjpTrJmbZYJtO0=
+github.com/danicat/mcp-app-kit v0.6.0/go.mod h1:j+ewjpVbnQ6KMNWxeQqENXuFXkU6MMxTAOVLCKGLEds=
 github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=
 github.com/golang-jwt/jwt/v5 v5.3.1/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=

@@ -45,9 +45,9 @@ type Server struct {
 	uploadClosed bool
 }
 
-// New constructs a single-board Tabby MCP server with 5 model-visible tools,
-// 3 app-only transport tools, 2 subscribable core resources, 0 prompts, and
-// the ui://tabby/app.html MCP App resource.
+// New constructs a single-board Tabby MCP server with 6 model-visible tools,
+// 5 app-only transport tools, 2 subscribable core resources, 0 prompts, and
+// the ui://tabby/app.html and ui://tabby/plan.html MCP App resources.
 func New(cfg Config) (*Server, error) {
 	if cfg.Repo == nil {
 		return nil, errors.New("mcp server requires a non-nil repository")
@@ -130,13 +130,25 @@ func (s *Server) StreamableHTTPHandler() http.Handler {
 }
 
 func (s *Server) registerUIResource() error {
-	return mcpui.AddUIResourceFunc(
+	if err := mcpui.AddUIResourceFunc(
 		s.srv,
 		AppResourceURI,
 		"Tabby",
 		s.loadAppHTML,
 		mcpui.ResourceMetaOptions{
 			PrefersBorder: new(false),
+		},
+	); err != nil {
+		return err
+	}
+	return mcpui.AddUIResourceFunc(
+		s.srv,
+		PlanResourceURI,
+		"Tabby Sprint Planner",
+		s.loadAppHTML,
+		mcpui.ResourceMetaOptions{
+			PrefersBorder: new(false),
+			Scrollable:    new(false),
 		},
 	)
 }
@@ -170,7 +182,7 @@ func (s *Server) registerTools() error {
 		return fmt.Errorf("build open_tabby metadata: %w", err)
 	}
 	inlinePlanMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
-		ResourceURI: AppResourceURI,
+		ResourceURI: PlanResourceURI,
 		Visibility:  []string{"model", "app"},
 	})
 	if err != nil {
@@ -228,7 +240,7 @@ func (s *Server) registerTools() error {
 		Meta:        modelAppMeta,
 	}, s.handleConfig)
 
-	// 4 app-only transport tools (visibility: ["app"] + io.modelcontextprotocol/ui session gate).
+	// 5 app-only transport tools (visibility: ["app"] + io.modelcontextprotocol/ui session gate).
 	mcpui.AddAppTool(s.srv, &sdkmcp.Tool{
 		Name:        "app_sync",
 		Description: "Poll revision-gated board and settings deltas for the open Tabby UI.",

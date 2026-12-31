@@ -231,11 +231,11 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		t.Fatalf("unexpected entrypoint: %+v", ep0)
 	}
 
-	// Verify tabby_plan is an inline MCP App tool (resourceUri set, zero entrypoints).
+	// Verify tabby_plan is an inline MCP App tool (PlanResourceURI set, zero entrypoints).
 	planMeta := byName["tabby_plan"].Meta
 	planUI, _ := planMeta["ui"].(map[string]any)
-	if planUI["resourceUri"] != tabbymcp.AppResourceURI {
-		t.Fatalf("tabby_plan resourceUri = %v, want %q", planUI["resourceUri"], tabbymcp.AppResourceURI)
+	if planUI["resourceUri"] != tabbymcp.PlanResourceURI {
+		t.Fatalf("tabby_plan resourceUri = %v, want %q", planUI["resourceUri"], tabbymcp.PlanResourceURI)
 	}
 	if planAgy, _ := planMeta[mcpui.AntigravityUIKey].(map[string]any); planAgy != nil {
 		if planEps, _ := planAgy["entrypoints"].([]any); len(planEps) != 0 {
@@ -252,12 +252,12 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		}
 	}
 
-	// Verify resources: ui://tabby/app.html + tabby://board + template tabby://cards/{card_id}.
+	// Verify resources: ui://tabby/app.html + ui://tabby/plan.html + tabby://board + template tabby://cards/{card_id}.
 	resList, err := sess.ListResources(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("ListResources: %v", err)
 	}
-	var foundUI, foundBoard bool
+	var foundUI, foundPlanUI, foundBoard bool
 	for _, r := range resList.Resources {
 		switch r.URI {
 		case tabbymcp.AppResourceURI:
@@ -272,12 +272,28 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 			if rm["csp"] != nil {
 				t.Fatalf("expected strict default CSP with zero loopback domains, got %+v", rm["csp"])
 			}
+		case tabbymcp.PlanResourceURI:
+			foundPlanUI = true
+			if r.MIMEType != "text/html;profile=mcp-app" {
+				t.Fatalf("Plan UI resource MIME = %q", r.MIMEType)
+			}
+			rm, _ := r.Meta["ui"].(map[string]any)
+			if rm["prefersBorder"] != false {
+				t.Fatalf("expected plan prefersBorder=false, got %+v", rm)
+			}
+			planAgyMeta, _ := r.Meta[mcpui.AntigravityUIKey].(map[string]any)
+			if planAgyMeta["scrollable"] != false {
+				t.Fatalf("expected plan scrollable=false under %s, got %+v", mcpui.AntigravityUIKey, r.Meta)
+			}
+			if rm["csp"] != nil {
+				t.Fatalf("expected strict default CSP on plan resource, got %+v", rm["csp"])
+			}
 		case "tabby://board":
 			foundBoard = true
 		}
 	}
-	if !foundUI || !foundBoard {
-		t.Fatalf("missing resources: foundUI=%v foundBoard=%v", foundUI, foundBoard)
+	if !foundUI || !foundPlanUI || !foundBoard {
+		t.Fatalf("missing resources: foundUI=%v foundPlanUI=%v foundBoard=%v", foundUI, foundPlanUI, foundBoard)
 	}
 
 	tplList, err := sess.ListResourceTemplates(t.Context(), nil)
