@@ -247,7 +247,7 @@ type taskReadOutput struct {
 type taskAttachmentInput struct {
 	Action   string `json:"action" jsonschema:"Action to perform: read (inspect an existing attachment on this task) or attach (attach a local file created or updated during this run)."`
 	BlobID   string `json:"blob_id,omitempty" jsonschema:"Existing attachment blob_id from task_read when action is read."`
-	FileName string `json:"file_name,omitempty" jsonschema:"Attachment file name (lookup key for read when blob_id is omitted, or optional display name override for attach)."`
+	FileName string `json:"file_name,omitempty" jsonschema:"Attachment file name (lookup key for read when blob_id is omitted, or display name override for attach). Reuse the exact existing filename when updating a showcase, report, or screenshot (use showcase.mp4 for showcase videos; never add _v2, _qa, _final, _verified, or _fixed suffixes)."`
 	Path     string `json:"path,omitempty" jsonschema:"Workspace-relative or absolute path to a local file to stream and attach when action is attach."`
 }
 
@@ -292,7 +292,7 @@ func (s *workerSession) buildMCPServer() *sdkmcp.Server {
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "task_attachment",
-		Description: "Inspect an existing file attached to this task (action: read) or attach a deliverable file created or updated during this run (action: attach). Streams directly from disk with no arbitrary size cap.",
+		Description: "Inspect an existing file attached to this task (action: read) or attach a deliverable file created or updated during this run (action: attach). Streams directly from disk with no arbitrary size cap. For showcase videos, use the canonical filename showcase.mp4. When updating an existing showcase, report, or screenshot, always reuse the exact existing filename (never add _v2, _qa, _final, _verified, or _fixed suffixes) so revisions stack cleanly into version lineage.",
 	}, s.handleTaskAttachment)
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
@@ -511,19 +511,24 @@ func (s *workerSession) handleAttachFile(ctx context.Context, in taskAttachmentI
 	if displayName == "" {
 		displayName = filepath.Base(realPath)
 	}
-	nameKey := strings.ToLower(displayName)
 
 	card, err := s.orch.cfg.Repo.GetCard(ctx, s.cardID)
 	if err != nil {
 		return workerErrResult("Failed loading task %s: %v", s.cardID, err), nil, nil
 	}
 	existing := s.collectCardAttachments(card)
+	displayName, normNote := domain.ResolveCanonicalAttachmentName(displayName, existing)
+	nameKey := strings.ToLower(displayName)
 	for _, prev := range existing {
 		if strings.ToLower(strings.TrimSpace(prev.FileName)) == nameKey && prev.SizeBytes == info.Size() {
 			if s.orch.blobMatchesSHA256(ctx, prev.BlobID, sum) {
+				msg := fmt.Sprintf("Attachment %s (%d bytes) is already attached to %s with identical content (blob_id: %s).", prev.FileName, prev.SizeBytes, s.cardID, prev.BlobID)
+				if normNote != "" {
+					msg += " " + normNote
+				}
 				return &sdkmcp.CallToolResult{
 					Content: []sdkmcp.Content{
-						&sdkmcp.TextContent{Text: fmt.Sprintf("Attachment %s (%d bytes) is already attached to %s with identical content (blob_id: %s).", prev.FileName, prev.SizeBytes, s.cardID, prev.BlobID)},
+						&sdkmcp.TextContent{Text: msg},
 					},
 				}, nil, nil
 			}
@@ -553,9 +558,13 @@ func (s *workerSession) handleAttachFile(ctx context.Context, in taskAttachmentI
 	}
 	s.mu.Unlock()
 
+	msg := fmt.Sprintf("Attached %s (%s, %d bytes, blob_id: %s) to %s.", ref.FileName, ref.MimeType, ref.SizeBytes, ref.BlobID, s.cardID)
+	if normNote != "" {
+		msg += " " + normNote
+	}
 	return &sdkmcp.CallToolResult{
 		Content: []sdkmcp.Content{
-			&sdkmcp.TextContent{Text: fmt.Sprintf("Attached %s (%s, %d bytes, blob_id: %s) to %s.", ref.FileName, ref.MimeType, ref.SizeBytes, ref.BlobID, s.cardID)},
+			&sdkmcp.TextContent{Text: msg},
 		},
 	}, nil, nil
 }

@@ -389,7 +389,14 @@ func (s *Server) handleNote(ctx context.Context, _ *sdkmcp.CallToolRequest, in N
 		return toolErr[NoteOutput](err)
 	}
 
+	var existing []domain.MediaRef
+	for i := len(card.Events) - 1; i >= 0; i-- {
+		existing = append(existing, card.Events[i].Media...)
+	}
+	existing = append(existing, card.Media...)
+
 	var media []domain.MediaRef
+	var normNotes []string
 	for _, id := range blobIDs {
 		ref, err := s.repo.StatBlob(ctx, id)
 		if err != nil {
@@ -411,11 +418,16 @@ func (s *Server) handleNote(ctx context.Context, _ *sdkmcp.CallToolRequest, in N
 		if len(decoded) > maxInlineMediaBytes {
 			return mcpui.ErrorResult("media_base64 (%d bytes) exceeds the 5 MiB inline limit; pass media_path for larger local files, or pass media_blob_ids for uploaded blobs.", len(decoded)), NoteOutput{}, nil
 		}
-		ref, err := s.repo.PutBlob(ctx, in.MediaName, bytes.NewReader(decoded))
+		mediaName, note := domain.ResolveCanonicalAttachmentName(in.MediaName, existing)
+		if note != "" {
+			normNotes = append(normNotes, note)
+		}
+		ref, err := s.repo.PutBlob(ctx, mediaName, bytes.NewReader(decoded))
 		if err != nil {
 			return toolErr[NoteOutput](err)
 		}
 		media = append(media, ref)
+		existing = append([]domain.MediaRef{ref}, existing...)
 	}
 	if mediaPath != "" {
 		board, err := s.repo.GetBoard(ctx)
@@ -493,6 +505,10 @@ func (s *Server) handleNote(ctx context.Context, _ *sdkmcp.CallToolRequest, in N
 		if fileName == "" {
 			fileName = filepath.Base(mediaPath)
 		}
+		fileName, note := domain.ResolveCanonicalAttachmentName(fileName, existing)
+		if note != "" {
+			normNotes = append(normNotes, note)
+		}
 		ref, putErr := s.repo.PutBlob(ctx, fileName, f)
 		_ = f.Close()
 		if putErr != nil {
@@ -513,8 +529,12 @@ func (s *Server) handleNote(ctx context.Context, _ *sdkmcp.CallToolRequest, in N
 	}
 	rev, _ := s.repo.Revision(ctx)
 	s.notifyBoardChanged(ctx, cardID)
+	summary := fmt.Sprintf("Added note to card %s.", cardID)
+	if len(normNotes) > 0 {
+		summary += " " + strings.Join(normNotes, " ")
+	}
 	return mcpui.StructuredResult(
-		fmt.Sprintf("Added note to card %s.", cardID),
+		summary,
 		NoteOutput{OK: true, Revision: rev, Event: ev},
 	)
 }

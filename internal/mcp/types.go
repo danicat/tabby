@@ -212,7 +212,7 @@ type NoteInput struct {
 	Author       domain.Author `json:"author,omitempty" jsonschema:"Actor recording the note: agent (default) or human."`
 	RunURI       string        `json:"run_uri,omitempty" jsonschema:"Optional URI linking this note to an external or automated run."`
 	MediaBlobIDs []string      `json:"media_blob_ids,omitempty" jsonschema:"Existing stored blob IDs to attach to this note."`
-	MediaName    string        `json:"media_name,omitempty" jsonschema:"Optional display file name (including extension) for media_base64 or media_path."`
+	MediaName    string        `json:"media_name,omitempty" jsonschema:"Optional display file name (including extension) for media_base64 or media_path. Use showcase.mp4 for showcase videos and reuse the exact existing filename when updating a deliverable (never add _v2, _qa, _final, _verified, or _fixed suffixes)."`
 	MediaBase64  string        `json:"media_base64,omitempty" jsonschema:"Optional base64-encoded file payload up to 5 MiB (data URL prefix accepted). For larger files, use media_path."`
 	MediaPath    string        `json:"media_path,omitempty" jsonschema:"Optional absolute path to a local file to stream and attach."`
 }

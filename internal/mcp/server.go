@@ -266,7 +266,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_note",
-		Description: "Append a comment or file attachment to a Tabby card via body, media_base64 (inline payload up to 5 MiB), media_path (local file streamed from disk), or media_blob_ids.",
+		Description: "Append a comment or file attachment to a Tabby card via body, media_base64 (inline payload up to 5 MiB), media_path (local file streamed from disk), or media_blob_ids. For showcase videos, use the canonical filename showcase.mp4. When updating an existing showcase, report, or screenshot, reuse the exact existing filename via media_name (never add _v2, _qa, _final, _verified, or _fixed suffixes) so revisions stack cleanly into version lineage.",
 		Meta:        modelAppMeta,
 	}, s.handleNote)
 

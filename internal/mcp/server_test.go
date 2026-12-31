@@ -1833,6 +1833,29 @@ func TestNoteMediaPath(t *testing.T) {
 	if res.IsError || len(boardRootOut.Event.Media) != 1 {
 		t.Fatalf("expected success with board workspace_roots, got %+v", res)
 	}
+
+	// 5. Re-attaching a suffixed showcase via tabby_note normalizes to existing canonical showcase.mp4.
+	res, firstShowcase := callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+		"card_id":    created.Card.ID,
+		"body":       "initial execute showcase",
+		"media_path": mp4Path,
+		"media_name": "showcase.mp4",
+	})
+	if res.IsError || len(firstShowcase.Event.Media) != 1 || firstShowcase.Event.Media[0].FileName != "showcase.mp4" {
+		t.Fatalf("initial showcase attach failed: %+v %+v", res, firstShowcase)
+	}
+	res, qaShowcase := callToolJSON[tabbymcp.NoteOutput](t, sess, "tabby_note", map[string]any{
+		"card_id":    created.Card.ID,
+		"body":       "re-recorded qa showcase",
+		"media_path": mp4Path,
+		"media_name": "showcase_qa.mp4",
+	})
+	if res.IsError || len(qaShowcase.Event.Media) != 1 || qaShowcase.Event.Media[0].FileName != "showcase.mp4" {
+		t.Fatalf("expected showcase_qa.mp4 normalized to showcase.mp4, got res=%+v out=%+v", res, qaShowcase)
+	}
+	if !strings.Contains(resultText(t, res), "Normalized") {
+		t.Errorf("expected normalization note in tabby_note response, got: %s", resultText(t, res))
+	}
 }
 
 func TestColdAgentSchemasPopulated(t *testing.T) {
@@ -1880,6 +1903,9 @@ func TestColdAgentSchemasPopulated(t *testing.T) {
 		if name == "tabby_note" {
 			if _, ok := schema.Properties["media_path"]; !ok {
 				t.Errorf("tabby_note schema missing media_path property")
+			}
+			if !strings.Contains(tool.Description, domain.CanonicalShowcaseFileName) {
+				t.Errorf("tabby_note description missing canonical showcase filename %q: %s", domain.CanonicalShowcaseFileName, tool.Description)
 			}
 		}
 		if name == "tabby_config" {

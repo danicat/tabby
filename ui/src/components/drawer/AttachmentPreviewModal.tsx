@@ -27,11 +27,16 @@ import {
   IconShrink,
   IconTrash,
 } from '../../icons';
+import {
+  canonicalAttachmentKey,
+  formatRevisionLabel,
+  type AttachmentGroup,
+} from '../../attachments';
 import { renderMarkdown } from '../../markdown';
 import { isSafeHttpUrl, type TabbyClient } from '../../mcp';
 import type { MediaRef } from '../../types';
 import { FilterCombobox } from '../FilterCombobox';
-import { formatBytes, pauseAllMedia, type AttachmentGroup } from './AttachmentsSection';
+import { formatBytes, pauseAllMedia } from './AttachmentsSection';
 
 const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024; // 2 MiB text preview cap
 const MAX_CSV_PREVIEW_ROWS = 500;
@@ -256,7 +261,10 @@ function resolveSiblingGroup(href: string, allGroups: AttachmentGroup[]): Attach
   const base = clean.split('/').pop()?.toLowerCase() ?? clean.toLowerCase();
   const exact = allGroups.find((g) => g.fileName.toLowerCase() === clean.toLowerCase());
   if (exact) return exact;
-  return allGroups.find((g) => g.fileName.toLowerCase() === base) ?? null;
+  const byBase = allGroups.find((g) => g.fileName.toLowerCase() === base);
+  if (byBase) return byBase;
+  const canon = canonicalAttachmentKey(base);
+  return allGroups.find((g) => g.key === canon) ?? null;
 }
 
 interface AttachmentPreviewModalProps {
@@ -525,10 +533,7 @@ export function AttachmentPreviewModal({
     const total = group.revisions.length;
     return group.revisions.map((r, idx) => ({
       value: r.blob_id,
-      label:
-        idx === 0
-          ? `Latest (${formatBytes(r.size_bytes)})`
-          : `Rev ${total - idx} (${formatBytes(r.size_bytes)})`,
+      label: formatRevisionLabel(r, idx, total, group.fileName, formatBytes),
     }));
   }, [group]);
 

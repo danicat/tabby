@@ -503,3 +503,141 @@ func TestWorkerMCPTaskCreateBacklogConcurrentCap(t *testing.T) {
 		t.Fatalf("concurrent task_create_backlog succeeded=%d, want strictly 20", got)
 	}
 }
+
+func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	st := newTestStore(t)
+	ws := t.TempDir()
+	saveColumns(t, ctx, st, []string{filepath.Dir(ws)}, []domain.Column{
+		{ID: "in_progress", Label: "Execute", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, Prompt: "Verify showcase lineage."},
+		{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+	})
+	if err := os.WriteFile(filepath.Join(ws, "showcase_v2.mp4"), []byte("qa-showcase-bytes-v2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "T-0411_art_bible_qa_showcase.mp4"), []byte("qa-legacy-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pre-populate card with an Execute showcase and a legacy showcase so QA uploads test both paths.
+	execShowcase, err := st.PutBlob(ctx, "showcase.mp4", bytes.NewReader([]byte("exec-showcase-bytes-v1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyShowcase, err := st.PutBlob(ctx, "T-0411_art_bible_showcase.mp4", bytes.NewReader([]byte("exec-legacy-bytes")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	card, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "Verify showcase lineage",
+		Description: "Ensure re-recorded showcases reuse canonical filenames.",
+		Column:      "in_progress",
+		Environment: &domain.Environment{Path: ws, Mode: domain.EnvModeFolder},
+		Media:       []domain.MediaRef{execShowcase, legacyShowcase},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "qa-worker", Version: "1.0.0"}, nil)
+		sess, err := client.Connect(runCtx, &sdkmcp.StreamableClientTransport{
+			Endpoint: spec.WorkerMCP.URL,
+			HTTPClient: &http.Client{
+				Transport: bearerRoundTripper{token: spec.WorkerMCP.BearerToken, base: http.DefaultTransport},
+			},
+		}, nil)
+		if err != nil {
+			return backend.RunResult{Err: err}
+		}
+		defer func() { _ = sess.Close() }()
+
+		// Verify task_attachment tool description documents canonical showcase naming.
+		listed, err := sess.ListTools(runCtx, nil)
+		if err != nil {
+			t.Errorf("ListTools: %v", err)
+			return backend.RunResult{Err: err}
+		}
+		var attTool *sdkmcp.Tool
+		for _, tool := range listed.Tools {
+			if tool.Name == "task_attachment" {
+				attTool = tool
+				break
+			}
+		}
+		if attTool == nil || !strings.Contains(attTool.Description, domain.CanonicalShowcaseFileName) {
+			t.Errorf("task_attachment description missing %q: %+v", domain.CanonicalShowcaseFileName, attTool)
+		}
+
+		// Attaching showcase_v2.mp4 must normalize to existing showcase.mp4.
+		res1, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "attach", "path": "showcase_v2.mp4"},
+		})
+		if err != nil || res1.IsError {
+			t.Errorf("attach showcase_v2.mp4 failed: res=%+v err=%v", res1, err)
+		} else if txt := res1.Content[0].(*sdkmcp.TextContent).Text; !strings.Contains(txt, "Attached showcase.mp4") || !strings.Contains(txt, "Normalized") {
+			t.Errorf("expected normalization to showcase.mp4, got: %s", txt)
+		}
+
+		// Attaching T-0411_art_bible_qa_showcase.mp4 must normalize to existing T-0411_art_bible_showcase.mp4.
+		res2, err := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "attach", "path": "T-0411_art_bible_qa_showcase.mp4"},
+		})
+		if err != nil || res2.IsError {
+			t.Errorf("attach T-0411_art_bible_qa_showcase.mp4 failed: res=%+v err=%v", res2, err)
+		} else if txt := res2.Content[0].(*sdkmcp.TextContent).Text; !strings.Contains(txt, "Attached T-0411_art_bible_showcase.mp4") {
+			t.Errorf("expected normalization to T-0411_art_bible_showcase.mp4, got: %s", txt)
+		}
+
+		_, _ = sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_finish",
+			Arguments: map[string]any{"outcome": "advance", "summary": "QA showcases stacked cleanly."},
+		})
+		return backend.RunResult{}
+	})
+
+	orch, err := runtime.New(runtime.Config{
+		Repo: st, Backend: fb,
+		LeaderLockPath: filepath.Join(t.TempDir(), "leader.lock"),
+		TickInterval:   20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor(t, 5*time.Second, func() bool {
+		c, err := st.GetCard(ctx, card.ID)
+		return err == nil && c.Column != "in_progress"
+	}, "card advances after QA attachment normalization")
+
+	updated, err := st.GetCard(ctx, card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attachedNames []string
+	for _, ev := range updated.Events {
+		for _, m := range ev.Media {
+			attachedNames = append(attachedNames, m.FileName)
+		}
+	}
+	wantNames := []string{"showcase.mp4", "T-0411_art_bible_showcase.mp4"}
+	if len(attachedNames) != len(wantNames) {
+		t.Fatalf("attached event media names=%v, want %v", attachedNames, wantNames)
+	}
+	for i, want := range wantNames {
+		if attachedNames[i] != want {
+			t.Errorf("attachedNames[%d]=%q, want %q", i, attachedNames[i], want)
+		}
+	}
+}

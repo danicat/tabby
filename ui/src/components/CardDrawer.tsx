@@ -32,6 +32,7 @@ import {
 } from '../icons';
 import { renderMarkdown } from '../markdown';
 import { TabbyClient, ToolError } from '../mcp';
+import { canonicalAttachmentKey } from '../attachments';
 import { buildTagMap, renderTagPill } from '../tags';
 import {
   workspaceBasename,
@@ -270,7 +271,8 @@ export function CardDrawer({
 
   const handlePreviewAttachment = useCallback(
     (ref: MediaRef) => {
-      const key = (ref.file_name || ref.blob_id).trim().toLowerCase();
+      const rawName = ref.file_name || ref.blob_id;
+      const key = canonicalAttachmentKey(rawName) || rawName.trim().toLowerCase();
       const existing = attachmentGroups.find((g) => g.key === key);
       if (existing) {
         const hasBlob = existing.revisions.some((r) => r.blob_id === ref.blob_id);
