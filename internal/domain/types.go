@@ -120,6 +120,7 @@ func (e *InvalidEnvModeError) Error() string {
 const (
 	MiniAppPlan   = "tabby_plan"
 	MiniAppReview = "tabby_review"
+	MiniAppRetro  = "tabby_retro"
 )
 
 // MiniAppDef describes a registered Tabby inline chat mini-app.
@@ -141,6 +142,11 @@ func RegisteredMiniApps() []MiniAppDef {
 			ID:          MiniAppReview,
 			Label:       "Review",
 			Description: "Approve, reject with a reason, or discuss pending cards directly in chat.",
+		},
+		{
+			ID:          MiniAppRetro,
+			Label:       "Retrospective",
+			Description: "Review friction signals and apply, discuss, or skip retro proposals directly in chat.",
 		},
 	}
 }

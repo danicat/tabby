@@ -53,21 +53,26 @@ Evaluate the evidence across five failure classes:
 
 ## Step 3: Present verdict-first proposals
 
-Lead with a 2 to 3 line executive verdict naming the highest-leverage procedural fix, followed by a compact table:
+Lead with a 2 to 3 line executive verdict naming the highest-leverage procedural fix.
+
+Check `settings.mini_apps` from Step 1's `tabby_config` (`action: "get"`):
+
+- **When inline mini-apps and `tabby_retro` are enabled (default):** Invoke `tabby_retro` with your structured `proposals` (`id`, `title`, `target`, `evidence_card_ids`, `summary`), optional `title` and one-sentence `prompt`, and matching `tag`, `limit`, or `card_ids` filters so the user sees the Go-computed **Signals** tab alongside one-click **Apply**, **Discuss**, or **Skip** controls in the **Proposals** tab. Keep the chat reply brief alongside the widget and wait for the user's `[Tabby · Retro]` submission.
+- **When inline mini-apps or `tabby_retro` are disabled in Settings:** Fall back cleanly to plain-English Markdown tables without calling `tabby_retro`:
 
 | # | Pattern | Evidence (Cards) | Root Cause | Target & Proposed Fix |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | Short name | `T-0123`, `T-0128` | Concrete rule or gap | `Workflow: qa`: exact plain-English change |
 
-Below the table, show the exact wording change or setting update for each numbered proposal (one short block per proposal). Separate **process/config fixes** (editable via `tabby_config` right now) from **Tabby product enhancements** (which belong as new Backlog cards).
-
-Ask the user which numbered items to apply (for example `"apply all"`, `"apply 1, 3"`, `"edit 2"`, or `"skip"`).
+Below the table, show the exact wording change or setting update for each numbered proposal (one short block per proposal). Separate **process/config fixes** (editable via `tabby_config` right now) from **Tabby product enhancements** (which belong as new Backlog cards), and ask the user which numbered items to apply (for example `"apply all"`, `"apply 1, 3"`, `"discuss 2"`, or `"skip"`).
 
 ---
 
 ## Step 4: Apply approved changes
 
-1. Apply **only** the approved config updates using `tabby_config`:
+When the user submits a `[Tabby · Retro]` message (or replies in plain text), apply **only** items marked **Apply**, discuss any items marked **Discuss** before mutating them, and ignore items marked **Skip**:
+
+1. Apply approved config updates using `tabby_config`:
    - Workflow wording updates: `action: "save_workflow"` with `workflow_name`, `workflow_title`, and `workflow_body` (preserve the existing `workflow_name` and `workflow_title`).
    - Tag description updates: `action: "save_tag"` with `tag_name`, `tag_description`, and the tag's existing `tag_color` and `tag_background` from `tabby_config` (`action: "get"`), because `save_tag` replaces the full tag record and omitting colors resets them.
    - Column settings or quality checks: `action: "update"` with the full `columns` array cloned from the structured `board.columns` payload (read via the `tabby://board` MCP resource or structured `tabby_config` output), preserving every existing field on every column (`require_diff`, `require_clean_git`, `auto_merge`, `max_parallel`, timeouts, gates, workflow, and reject target). If adding, deleting, or reordering columns, unlock the board (`locked: false`) first.

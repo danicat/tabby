@@ -31,6 +31,7 @@ import { FocusView } from './components/FocusView';
 import { Header } from './components/Header';
 import { InlinePlanner } from './components/InlinePlanner';
 import { InlineReview } from './components/InlineReview';
+import { InlineRetro } from './components/InlineRetro';
 import { PromptsView } from './components/PromptsView';
 import { SettingsModal } from './components/SettingsModal';
 import { SidePaneView } from './components/SidePaneView';
@@ -81,18 +82,18 @@ function AppRoot(): JSX.Element {
   }, [viewMode, tabby.phase, tabby.loadArchivedCards]);
 
   useEffect(() => {
-    const isInline = tabby.planPayload !== null || tabby.reviewPayload !== null;
+    const isInline = tabby.inlinePayload !== null;
     document.documentElement.classList.toggle('tabby-inline-mode', isInline);
     document.body.classList.toggle('tabby-inline-mode', isInline);
     return () => {
       document.documentElement.classList.remove('tabby-inline-mode');
       document.body.classList.remove('tabby-inline-mode');
     };
-  }, [tabby.planPayload, tabby.reviewPayload]);
+  }, [tabby.inlinePayload]);
 
   // Global keyboard shortcuts (⌘, for Settings, N for New Card).
   useEffect(() => {
-    if (tabby.planPayload !== null || tabby.reviewPayload !== null) return;
+    if (tabby.inlinePayload !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault();
@@ -117,7 +118,7 @@ function AppRoot(): JSX.Element {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [settingsOpen, newCardOpen, editingColumnId, addingColumn, confirmReq, tabby.selectedCardId, tabby.planPayload, tabby.reviewPayload]);
+  }, [settingsOpen, newCardOpen, editingColumnId, addingColumn, confirmReq, tabby.selectedCardId, tabby.inlinePayload]);
 
   const editingColumnInfo = useMemo(() => {
     if (!editingColumnId || !tabby.board) return null;
@@ -143,20 +144,27 @@ function AppRoot(): JSX.Element {
     );
   }
 
-  if (tabby.planPayload && tabby.clientRef.current) {
-    const planKey = `${tabby.planPayload.revision}:${tabby.planPayload.cards.map((c) => c.id).join(',')}`;
+  if (tabby.inlinePayload && tabby.clientRef.current) {
+    if (tabby.inlinePayload.surface === 'plan') {
+      const planKey = `${tabby.inlinePayload.revision}:${tabby.inlinePayload.cards.map((c) => c.id).join(',')}`;
+      return (
+        <main class="tabby-inline-shell">
+          <InlinePlanner key={planKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />
+        </main>
+      );
+    }
+    if (tabby.inlinePayload.surface === 'review') {
+      const reviewKey = `${tabby.inlinePayload.revision}:${tabby.inlinePayload.cards.map((c) => c.id).join(',')}`;
+      return (
+        <main class="tabby-inline-shell">
+          <InlineReview key={reviewKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />
+        </main>
+      );
+    }
+    const retroKey = `${tabby.inlinePayload.revision}:${tabby.inlinePayload.proposals.map((p) => p.id).join(',')}:${tabby.inlinePayload.signals.map((s) => s.card_id).join(',')}`;
     return (
       <main class="tabby-inline-shell">
-        <InlinePlanner key={planKey} client={tabby.clientRef.current} payload={tabby.planPayload} />
-      </main>
-    );
-  }
-
-  if (tabby.reviewPayload && tabby.clientRef.current) {
-    const reviewKey = `${tabby.reviewPayload.revision}:${tabby.reviewPayload.cards.map((c) => c.id).join(',')}`;
-    return (
-      <main class="tabby-inline-shell">
-        <InlineReview key={reviewKey} client={tabby.clientRef.current} payload={tabby.reviewPayload} />
+        <InlineRetro key={retroKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />
       </main>
     );
   }

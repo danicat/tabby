@@ -35,13 +35,12 @@ import {
   type Column,
   type ColumnState,
   type DiscoveredWorkspace,
+  type InlinePayload,
   type LiveRun,
   type MiniAppsSettings,
   type OpenTabbyPayload,
-  type PlanPayload,
   type PromptDef,
   type QueryRunsPayload,
-  type ReviewPayload,
   type Settings,
   type StorageConfig,
   type StorageStatus,
@@ -96,8 +95,7 @@ export function useTabbyBoard({
     mode: 'local',
     sync_state: 'local',
   });
-  const [planPayload, setPlanPayload] = useState<PlanPayload | null>(null);
-  const [reviewPayload, setReviewPayload] = useState<ReviewPayload | null>(null);
+  const [inlinePayload, setInlinePayload] = useState<InlinePayload | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [workspaces, setWorkspaces] = useState<DiscoveredWorkspace[]>([]);
@@ -124,8 +122,7 @@ export function useTabbyBoard({
   const settingsRevRef = useRef(0);
   const storageKeyRef = useRef('local|||');
   const receivedBootRef = useRef(false);
-  const planPayloadRef = useRef<PlanPayload | null>(null);
-  const reviewPayloadRef = useRef<ReviewPayload | null>(null);
+  const inlinePayloadRef = useRef<InlinePayload | null>(null);
   const toastRegionRef = useRef<ToastRegionHandle | null>(null);
   const clientRef = useRef<TabbyClient | null>(null);
 
@@ -135,6 +132,8 @@ export function useTabbyBoard({
 
   const applyBootPayload = useCallback((payload: OpenTabbyPayload) => {
     receivedBootRef.current = true;
+    inlinePayloadRef.current = null;
+    setInlinePayload(null);
     setBootError(null);
     setSyncError(null);
     setPhase('ready');
@@ -164,10 +163,9 @@ export function useTabbyBoard({
     }
   }, []);
 
-  const applyPlanPayload = useCallback((payload: PlanPayload) => {
+  const applyInlinePayload = useCallback((payload: InlinePayload) => {
     receivedBootRef.current = true;
-    planPayloadRef.current = payload;
-    reviewPayloadRef.current = null;
+    inlinePayloadRef.current = payload;
     setBootError(null);
     setSyncError(null);
     setPhase('ready');
@@ -175,23 +173,7 @@ export function useTabbyBoard({
     const nextSettings = payload.settings ?? { theme: 'system' };
     setSettings(nextSettings);
     clientRef.current?.applyTheme(normalizeTheme(nextSettings.theme));
-    setReviewPayload(null);
-    setPlanPayload(payload);
-  }, []);
-
-  const applyReviewPayload = useCallback((payload: ReviewPayload) => {
-    receivedBootRef.current = true;
-    reviewPayloadRef.current = payload;
-    planPayloadRef.current = null;
-    setBootError(null);
-    setSyncError(null);
-    setPhase('ready');
-
-    const nextSettings = payload.settings ?? { theme: 'system' };
-    setSettings(nextSettings);
-    clientRef.current?.applyTheme(normalizeTheme(nextSettings.theme));
-    setPlanPayload(null);
-    setReviewPayload(payload);
+    setInlinePayload(payload);
   }, []);
 
   // Initialize Shadow-DOM tooltips, Shadow-DOM toast region, and MCP Apps SDK client.
@@ -202,8 +184,7 @@ export function useTabbyBoard({
 
     const client = new TabbyClient({
       onBootPayload: applyBootPayload,
-      onPlanPayload: applyPlanPayload,
-      onReviewPayload: applyReviewPayload,
+      onInlinePayload: applyInlinePayload,
       onToolError: (msg) => {
         setBootError(msg);
         notify('danger', msg);
@@ -220,11 +201,11 @@ export function useTabbyBoard({
       }
       // Give the host a brief moment to push initial ontoolresult; otherwise open zero-wall.
       window.setTimeout(() => {
-        if (cancelled || receivedBootRef.current || planPayloadRef.current || reviewPayloadRef.current) return;
+        if (cancelled || receivedBootRef.current || inlinePayloadRef.current) return;
         void client
           .openTabby({})
           .then((payload) => {
-            if (!cancelled && !planPayloadRef.current && !reviewPayloadRef.current) applyBootPayload(payload);
+            if (!cancelled && !inlinePayloadRef.current) applyBootPayload(payload);
           })
           .catch((err) => {
             if (cancelled) return;
@@ -245,7 +226,7 @@ export function useTabbyBoard({
       toasts.destroy();
       toastRegionRef.current = null;
     };
-  }, [applyBootPayload, applyPlanPayload, applyReviewPayload, notify]);
+  }, [applyBootPayload, applyInlinePayload, notify]);
 
   const loadCardDetail = useCallback(
     async (cardId: string) => {
@@ -320,7 +301,7 @@ export function useTabbyBoard({
   // Visibility-gated live sync polling (pauses while dragging, editing, or in modals).
   const syncNow = useCallback(async () => {
     const client = clientRef.current;
-    if (!client || client.isStandalone() || phase !== 'ready' || planPayload !== null || reviewPayload !== null) return;
+    if (!client || client.isStandalone() || phase !== 'ready' || inlinePayload !== null) return;
     if (document.visibilityState !== 'visible') return;
     if (draggingRef.current || editingRef.current || pauseSync) {
       return;
@@ -376,7 +357,7 @@ export function useTabbyBoard({
           : 'Live sync paused because the server did not respond.',
       );
     }
-  }, [phase, pauseSync, planPayload, reviewPayload, selectedCardId, loadCardDetail]);
+  }, [phase, pauseSync, inlinePayload, selectedCardId, loadCardDetail]);
 
   useEffect(() => {
     if (phase !== 'ready') return;
@@ -1075,8 +1056,7 @@ export function useTabbyBoard({
     syncError,
     settings,
     storage,
-    planPayload,
-    reviewPayload,
+    inlinePayload,
     board,
     cards,
     workspaces,

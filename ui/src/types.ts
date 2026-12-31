@@ -303,6 +303,51 @@ export interface ReviewPayload {
   revision: number;
 }
 
+export type RetroTab = 'signals' | 'proposals';
+export type RetroDecision = 'apply' | 'discuss' | 'skip';
+
+export interface RetroProposal {
+  id: string;
+  title: string;
+  target?: string;
+  evidence_card_ids?: string[];
+  summary?: string;
+}
+
+export interface RetroSignal {
+  card_id: string;
+  title: string;
+  column: string;
+  column_label?: string;
+  archived?: boolean;
+  reasons: string[];
+  bounces?: number;
+  escalations?: number;
+  env_errors?: number;
+  zero_media_qa_pass?: boolean;
+  summary?: string;
+}
+
+export interface RetroSignalStats {
+  scanned_cards: number;
+  signal_cards: number;
+  bounced_cards: number;
+  escalated_cards: number;
+  zero_media_qa_cards: number;
+}
+
+export interface RetroPayload {
+  surface: 'retro';
+  title: string;
+  prompt?: string;
+  settings: Settings;
+  stats: RetroSignalStats;
+  signals: RetroSignal[];
+  proposals: RetroProposal[];
+  revision: number;
+}
+
+export type InlinePayload = PlanPayload | ReviewPayload | RetroPayload;
 export interface AppSyncPayload {
   changed: boolean;
   settings_changed: boolean;

@@ -27,6 +27,9 @@ func (s *Server) handlePlan(ctx context.Context, _ *sdkmcp.CallToolRequest, in P
 	if err != nil {
 		return toolErr[PlanOutput](err)
 	}
+	if !settings.IsMiniAppEnabled(domain.MiniAppPlan) {
+		return mcpui.ErrorResult("Inline planning mini-app is disabled in Tabby Settings. Present the sprint plan in plain-English Markdown instead."), PlanOutput{}, nil
+	}
 	snap, err := s.loadBoardSnapshot(ctx)
 	if err != nil {
 		return toolErr[PlanOutput](err)

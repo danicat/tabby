@@ -16,6 +16,7 @@
 
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useInlineHeight } from '../hooks/useInlineHeight';
 import { IconCheck, IconClose, IconPlus, TabbyLogo } from '../icons';
 import type { TabbyClient } from '../mcp';
 import type { PlanBucket, PlanCard, PlanPayload } from '../types';
@@ -125,7 +126,6 @@ function buildPlanEnvelope(
 
 export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
-  const lastReportedHeightRef = useRef<number>(0);
 
   const backlogLabel = payload.backlog_column_label || 'Backlog';
   const readyLabel = payload.ready_column_label || 'Ready';
@@ -199,28 +199,14 @@ export function InlinePlanner({ client, payload }: InlinePlannerProps): JSX.Elem
   const locked = sentReceipt !== null;
   const canSend = client.canSendMessage();
 
-  // Keep iframe tightly sized to outer shell without ratcheting upward on scrollHeight.
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const report = () => {
-      const target = el.parentElement ?? el;
-      const measured = Math.ceil(target.getBoundingClientRect().height);
-      const nextHeight = measured > 0 ? measured + 4 : 0;
-      if (nextHeight > 0 && nextHeight !== lastReportedHeightRef.current) {
-        lastReportedHeightRef.current = nextHeight;
-        client.reportInlineHeight(nextHeight);
-      }
-    };
-    report();
-    const raf = window.requestAnimationFrame(report);
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [client, payload, activeTab, safePage, totalItemsInTab, sentReceipt, errorMsg]);
+  useInlineHeight(rootRef, client, [
+    payload,
+    activeTab,
+    safePage,
+    totalItemsInTab,
+    sentReceipt,
+    errorMsg,
+  ]);
 
   const moveCard = (cardId: string, dest: PlanBucket) => {
     if (locked || sending) return;

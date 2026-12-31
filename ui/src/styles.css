@@ -5367,6 +5367,132 @@ body.tabby-inline-mode {
   }
 }
 
+/* Inline Retrospective Mini-App (tabby_retro) */
+
+.tabby-inline-signal-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.tabby-inline-signal-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+}
+
+.tabby-inline-signal-badge.is-warning {
+  background-color: var(--ui-warning-bg);
+  border-color: var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-inline-signal-badge.is-danger {
+  background-color: var(--ui-danger-bg);
+  border-color: var(--ui-danger-border);
+  color: var(--ui-danger-fg);
+}
+
+.tabby-inline-signal-badge.is-info {
+  background-color: var(--ui-surface-subtle);
+  border-color: var(--ui-border);
+  color: var(--ui-text-secondary);
+}
+
+.tabby-inline-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  flex: 0 0 auto;
+}
+
+.tabby-inline-seg-btn {
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.tabby-inline-seg-btn:hover:not(:disabled):not(.is-selected) {
+  background-color: var(--ui-surface-subtle);
+  color: var(--ui-text);
+}
+
+.tabby-inline-seg-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.tabby-inline-seg-btn.is-apply.is-selected {
+  background-color: var(--ui-success-bg);
+  color: var(--ui-success-fg);
+}
+
+.tabby-inline-seg-btn.is-discuss.is-selected {
+  background-color: var(--ui-warning-bg);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-inline-seg-btn.is-skip.is-selected {
+  background-color: var(--ui-surface-subtle);
+  color: var(--ui-text);
+}
+
+.tabby-inline-row.is-retro-apply {
+  border-color: var(--ui-success-border);
+  background-color: color-mix(in srgb, var(--ui-success-bg) 38%, var(--ui-card-bg));
+}
+
+.tabby-inline-row.is-retro-discuss {
+  border-color: var(--ui-warning-border);
+  background-color: color-mix(in srgb, var(--ui-warning-bg) 38%, var(--ui-card-bg));
+}
+
+.tabby-inline-row.is-retro-skip {
+  opacity: 0.78;
+}
+
+.tabby-inline-proposal-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tabby-inline-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tabby-inline-evidence-chip {
+  font-family: var(--ui-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  color: var(--ui-text-secondary);
+}
+
 /* =========================================================================
  * Inline Review Mini-App (tabby_review — Approve / Reject / Discuss / Hold)
  * ========================================================================= */

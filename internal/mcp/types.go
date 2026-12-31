@@ -15,6 +15,7 @@ const (
 	AppResourceURI      = "ui://tabby/app.html"
 	PlanResourceURI     = "ui://tabby/plan.html"
 	ReviewResourceURI   = "ui://tabby/review.html"
+	RetroResourceURI    = "ui://tabby/retro.html"
 	defaultMediaChunk   = 524288  // 512 KiB
 	maxMediaChunkBytes  = 1048576 // 1 MiB
 	maxUploadChunkBytes = 524288  // 512 KiB
@@ -144,6 +145,56 @@ type ReviewOutput struct {
 	Revision      uint64          `json:"revision"`
 }
 
+type RetroProposal struct {
+	ID              string   `json:"id,omitempty" jsonschema:"Short unique proposal identifier (for example P-1). Auto-assigned when omitted."`
+	Title           string   `json:"title" jsonschema:"Short plain-English title for the proposed improvement."`
+	Target          string   `json:"target,omitempty" jsonschema:"Target config surface (for example Workflow: qa, Column: in_progress, Tag: no-code, or Backlog card)."`
+	EvidenceCardIDs []string `json:"evidence_card_ids,omitempty" jsonschema:"Card IDs supporting this proposal (for example [\"T-0123\", \"T-0128\"])."`
+	Summary         string   `json:"summary,omitempty" jsonschema:"Concise plain-English explanation of the proposed change and why it helps."`
+}
+
+type RetroInput struct {
+	Title     string          `json:"title,omitempty" jsonschema:"Optional heading for the inline retrospective card (defaults to Board Retrospective)."`
+	Prompt    string          `json:"prompt,omitempty" jsonschema:"Optional one-sentence guidance or verdict shown above the tabs."`
+	Tag       string          `json:"tag,omitempty" jsonschema:"Optional tag filter applied when scanning active and archived cards for friction signals."`
+	CardIDs   []string        `json:"card_ids,omitempty" jsonschema:"Optional explicit list of active or archived card IDs to inspect for friction signals."`
+	Limit     int             `json:"limit,omitempty" jsonschema:"Maximum recent active and archived cards to scan for friction signals (default 30, max 100)."`
+	Proposals []RetroProposal `json:"proposals,omitempty" jsonschema:"Optional structured retro proposals for the user to mark Apply, Discuss, or Skip."`
+}
+
+type RetroSignal struct {
+	CardID          string   `json:"card_id"`
+	Title           string   `json:"title"`
+	Column          string   `json:"column"`
+	ColumnLabel     string   `json:"column_label,omitempty"`
+	Archived        bool     `json:"archived,omitempty"`
+	Reasons         []string `json:"reasons"`
+	Bounces         int      `json:"bounces,omitempty"`
+	Escalations     int      `json:"escalations,omitempty"`
+	EnvErrors       int      `json:"env_errors,omitempty"`
+	ZeroMediaQAPass bool     `json:"zero_media_qa_pass,omitempty"`
+	Summary         string   `json:"summary,omitempty"`
+}
+
+type RetroSignalStats struct {
+	ScannedCards     int `json:"scanned_cards"`
+	SignalCards      int `json:"signal_cards"`
+	BouncedCards     int `json:"bounced_cards"`
+	EscalatedCards   int `json:"escalated_cards"`
+	ZeroMediaQACards int `json:"zero_media_qa_cards"`
+}
+
+type RetroOutput struct {
+	Surface   string           `json:"surface"`
+	Title     string           `json:"title"`
+	Prompt    string           `json:"prompt,omitempty"`
+	Settings  domain.Settings  `json:"settings"`
+	Stats     RetroSignalStats `json:"stats"`
+	Signals   []RetroSignal    `json:"signals"`
+	Proposals []RetroProposal  `json:"proposals"`
+	Revision  uint64           `json:"revision"`
+}
+
 type QueryInput struct {
 	View          string `json:"view" jsonschema:"View to read: board (summary, columns, attention queue, live runs, and cards), card (full card with description, facts, media, and event history; requires card_id), or runs (active automated runs and optional worker log via run_id or card_id). Defaults to board."`
 	CardID        string `json:"card_id,omitempty" jsonschema:"Card ID (for example T-0001). Required for view card; optional for view runs to fetch the active run log for that card."`
@@ -227,7 +278,7 @@ type ConfigInput struct {
 	Action             string                   `json:"action" jsonschema:"Action to perform: get, update, health, backup_now, restore_backup, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
 	Theme              string                   `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
 	ShowPrompts        *bool                    `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
-	MiniApps           *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan; all default to true)."`
+	MiniApps           *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan, tabby_review, and tabby_retro; all default to true)."`
 	EnableGCSStorage   *bool                    `json:"enable_gcs_storage,omitempty" jsonschema:"Enable (true) or disable (false, default) the optional Google Cloud Storage backup and remote board feature."`
 	Storage            *domain.StorageConfig    `json:"storage,omitempty" jsonschema:"Optional storage backend configuration for action update: {mode: local|backup|remote, bucket, prefix, endpoint}."`
 	Approved           bool                     `json:"approved,omitempty" jsonschema:"Set true only after explicit human approval when running destructive actions such as restore_backup."`

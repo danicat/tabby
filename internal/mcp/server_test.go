@@ -198,7 +198,7 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	wantTools := []string{
-		"open_tabby", "tabby_plan", "tabby_review", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
+		"open_tabby", "tabby_plan", "tabby_review", "tabby_retro", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
 		"app_sync", "app_fetch_media", "app_upload_media", "app_save_media", "app_list_dirs",
 	}
 	if len(byName) != len(wantTools) {
@@ -256,6 +256,18 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		}
 	}
 
+	// Verify tabby_retro is an inline MCP App tool (RetroResourceURI set, zero entrypoints).
+	retroMeta := byName["tabby_retro"].Meta
+	retroUI, _ := retroMeta["ui"].(map[string]any)
+	if retroUI["resourceUri"] != tabbymcp.RetroResourceURI {
+		t.Fatalf("tabby_retro resourceUri = %v, want %q", retroUI["resourceUri"], tabbymcp.RetroResourceURI)
+	}
+	if retroAgy, _ := retroMeta[mcpui.AntigravityUIKey].(map[string]any); retroAgy != nil {
+		if retroEps, _ := retroAgy["entrypoints"].([]any); len(retroEps) != 0 {
+			t.Fatalf("tabby_retro must not declare entrypoints so it renders inline, got %+v", retroEps)
+		}
+	}
+
 	// Verify app-only tools declare visibility: ["app"].
 	for _, appTool := range []string{"app_sync", "app_fetch_media", "app_upload_media"} {
 		m, _ := byName[appTool].Meta["ui"].(map[string]any)
@@ -265,12 +277,12 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		}
 	}
 
-	// Verify resources: ui://tabby/app.html + ui://tabby/plan.html + ui://tabby/review.html + tabby://board + template tabby://cards/{card_id}.
+	// Verify resources: ui://tabby/app.html + ui://tabby/plan.html + ui://tabby/review.html + ui://tabby/retro.html + tabby://board + template tabby://cards/{card_id}.
 	resList, err := sess.ListResources(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("ListResources: %v", err)
 	}
-	var foundUI, foundPlanUI, foundReviewUI, foundBoard bool
+	var foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundBoard bool
 	for _, r := range resList.Resources {
 		switch r.URI {
 		case tabbymcp.AppResourceURI:
@@ -317,12 +329,28 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 			if rm["csp"] != nil {
 				t.Fatalf("expected strict default CSP on review resource, got %+v", rm["csp"])
 			}
+		case tabbymcp.RetroResourceURI:
+			foundRetroUI = true
+			if r.MIMEType != "text/html;profile=mcp-app" {
+				t.Fatalf("Retro UI resource MIME = %q", r.MIMEType)
+			}
+			rm, _ := r.Meta["ui"].(map[string]any)
+			if rm["prefersBorder"] != false {
+				t.Fatalf("expected retro prefersBorder=false, got %+v", rm)
+			}
+			retroAgyMeta, _ := r.Meta[mcpui.AntigravityUIKey].(map[string]any)
+			if retroAgyMeta["scrollable"] != false {
+				t.Fatalf("expected retro scrollable=false under %s, got %+v", mcpui.AntigravityUIKey, r.Meta)
+			}
+			if rm["csp"] != nil {
+				t.Fatalf("expected strict default CSP on retro resource, got %+v", rm["csp"])
+			}
 		case "tabby://board":
 			foundBoard = true
 		}
 	}
-	if !foundUI || !foundPlanUI || !foundReviewUI || !foundBoard {
-		t.Fatalf("missing resources: foundUI=%v foundPlanUI=%v foundReviewUI=%v foundBoard=%v", foundUI, foundPlanUI, foundReviewUI, foundBoard)
+	if !foundUI || !foundPlanUI || !foundReviewUI || !foundRetroUI || !foundBoard {
+		t.Fatalf("missing resources: foundUI=%v foundPlanUI=%v foundReviewUI=%v foundRetroUI=%v foundBoard=%v", foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundBoard)
 	}
 
 	tplList, err := sess.ListResourceTemplates(t.Context(), nil)

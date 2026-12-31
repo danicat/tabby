@@ -29,6 +29,7 @@ import type {
   Column,
   ConfigPayload,
   FetchMediaPayload,
+  InlinePayload,
   ListDirsPayload,
   MediaRef,
   MiniAppsSettings,
@@ -37,6 +38,7 @@ import type {
   PlanPayload,
   QueryCardPayload,
   QueryRunsPayload,
+  RetroPayload,
   ReviewPayload,
   SaveMediaPayload,
   StorageConfig,
@@ -59,8 +61,7 @@ export class ToolError extends Error {
 
 export interface TabbyClientCallbacks {
   onBootPayload: (payload: OpenTabbyPayload) => void;
-  onPlanPayload?: (payload: PlanPayload) => void;
-  onReviewPayload?: (payload: ReviewPayload) => void;
+  onInlinePayload?: (payload: InlinePayload) => void;
   onToolError?: (message: string) => void;
 }
 
@@ -163,11 +164,15 @@ export class TabbyClient {
         const parsed = parseStructured<Record<string, unknown>>(result);
         if (parsed && typeof parsed === 'object') {
           if (parsed.surface === 'plan' && Array.isArray(parsed.cards)) {
-            this.callbacks.onPlanPayload?.(parsed as unknown as PlanPayload);
+            this.callbacks.onInlinePayload?.(parsed as unknown as PlanPayload);
+            return;
+          }
+          if (parsed.surface === 'retro' && Array.isArray(parsed.signals) && Array.isArray(parsed.proposals)) {
+            this.callbacks.onInlinePayload?.(parsed as unknown as RetroPayload);
             return;
           }
           if (parsed.surface === 'review' && Array.isArray(parsed.cards)) {
-            this.callbacks.onReviewPayload?.(parsed as unknown as ReviewPayload);
+            this.callbacks.onInlinePayload?.(parsed as unknown as ReviewPayload);
             return;
           }
           if (parsed.board && Array.isArray(parsed.cards)) {
