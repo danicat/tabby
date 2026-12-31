@@ -45,6 +45,7 @@ You can also configure everything directly in the UI:
 | Skill | Purpose |
 | :--- | :--- |
 | `/tabby-onboarding` | Guided first-time setup for workspace roots, pipeline columns, workflows, tags, and your first card. |
+| `/tabby-pair` | Workflow-driven human-agent pairing for `Paired` cards that follows your board's real column workflows, verification checks, isolated subagent QA reviews, human shortcuts, and approval gates. |
 | `/tabby-retro` | Evidence-backed board retrospective that audits recent Done, Archive, bounced, and escalated cards (including QA showcase gaps, AI-to-UI parity misses, and false gate escalations) and proposes concrete workflow, column, and tag updates for your approval. |
 
 ---
