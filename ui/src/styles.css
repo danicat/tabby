@@ -5211,6 +5211,188 @@ body.tabby-inline-mode {
 }
 
 /* =========================================================================
+ * Inline Review Mini-App (tabby_review — Approve / Reject / Discuss / Hold)
+ * ========================================================================= */
+
+.tabby-review-cap {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+
+.tabby-review-row {
+  gap: 5px;
+}
+
+.tabby-review-row.is-approve {
+  border-color: var(--ui-success-border);
+  background-color: color-mix(in srgb, var(--ui-success-bg) 42%, var(--ui-card-bg));
+}
+
+.tabby-review-row.is-reject {
+  border-color: var(--ui-danger-border);
+  background-color: color-mix(in srgb, var(--ui-danger-bg) 36%, var(--ui-card-bg));
+}
+
+.tabby-review-row.is-discuss {
+  border-color: var(--ui-warning-border);
+  background-color: color-mix(in srgb, var(--ui-warning-bg) 42%, var(--ui-card-bg));
+}
+
+.tabby-review-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.tabby-review-badge.is-approval {
+  background-color: color-mix(in srgb, var(--ui-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 36%, transparent);
+  color: var(--ui-accent);
+}
+
+.tabby-review-badge.is-escalated {
+  background-color: var(--ui-danger-bg);
+  border: 1px solid var(--ui-danger-border);
+  color: var(--ui-danger-fg);
+}
+
+.tabby-review-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-subtle);
+  background-color: var(--ui-surface);
+  flex: 0 0 auto;
+}
+
+.tabby-review-seg-btn {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.tabby-review-seg-btn:hover:not(:disabled):not(.is-active) {
+  color: var(--ui-text);
+  background-color: var(--ui-surface-subtle);
+}
+
+.tabby-review-seg-btn:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.tabby-review-seg-btn.is-approve.is-active {
+  background-color: var(--ui-success-bg);
+  border-color: var(--ui-success-border);
+  color: var(--ui-success-fg);
+}
+
+.tabby-review-seg-btn.is-reject.is-active {
+  background-color: var(--ui-danger-bg);
+  border-color: var(--ui-danger-border);
+  color: var(--ui-danger-fg);
+}
+
+.tabby-review-seg-btn.is-discuss.is-active {
+  background-color: var(--ui-warning-bg);
+  border-color: var(--ui-warning-border);
+  color: var(--ui-warning-fg);
+}
+
+.tabby-review-seg-btn.is-hold.is-active {
+  background-color: var(--ui-card-bg);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.tabby-review-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--ui-text-muted);
+}
+
+.tabby-review-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ui-text-secondary);
+  font-weight: 500;
+}
+
+.tabby-review-tag {
+  font-size: 10.5px;
+  padding: 0 6px;
+  height: 18px;
+}
+
+.tabby-review-meta-more {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+
+.tabby-review-diffstat {
+  font-family: var(--ui-font-mono);
+  font-size: 10.5px;
+  color: var(--ui-text-muted);
+}
+
+.tabby-review-summary {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ui-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tabby-review-reason-row {
+  padding-top: 2px;
+}
+
+.tabby-review-reason-input {
+  width: 100%;
+  height: 28px;
+  font-size: 12px;
+}
+
+.tabby-review-reason-input.is-required {
+  border-color: var(--ui-danger-border);
+}
+
+.tabby-review-reason-locked {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ui-danger-fg);
+}
+
+@container tabby-inline (max-width: 540px) {
+  .tabby-review-seg {
+    flex-wrap: wrap;
+  }
+}
+
+/* =========================================================================
  * Paired Cards, Standing Roles, and Side Pane (aux_pane)
  * ========================================================================= */
 

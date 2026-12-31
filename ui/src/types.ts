@@ -260,6 +260,27 @@ export interface PlanPayload {
   revision: number;
 }
 
+export type ReviewDecision = 'hold' | 'approve' | 'reject' | 'discuss';
+export type ReviewAttentionKind = 'approval' | 'escalated';
+
+export interface ReviewCard extends CardSummary {
+  column_label: string;
+  attention_kind: ReviewAttentionKind;
+  summary?: string;
+  diff_stat?: string;
+}
+
+export interface ReviewPayload {
+  surface: 'review';
+  title: string;
+  prompt?: string;
+  settings: Settings;
+  tags?: TagDef[];
+  cards: ReviewCard[];
+  total_matching: number;
+  revision: number;
+}
+
 export interface AppSyncPayload {
   changed: boolean;
   settings_changed: boolean;

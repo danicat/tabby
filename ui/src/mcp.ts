@@ -37,6 +37,7 @@ import type {
   PlanPayload,
   QueryCardPayload,
   QueryRunsPayload,
+  ReviewPayload,
   SaveMediaPayload,
   UploadMediaPayload,
 } from './types';
@@ -58,6 +59,7 @@ export class ToolError extends Error {
 export interface TabbyClientCallbacks {
   onBootPayload: (payload: OpenTabbyPayload) => void;
   onPlanPayload?: (payload: PlanPayload) => void;
+  onReviewPayload?: (payload: ReviewPayload) => void;
   onToolError?: (message: string) => void;
 }
 
@@ -161,6 +163,10 @@ export class TabbyClient {
         if (parsed && typeof parsed === 'object') {
           if (parsed.surface === 'plan' && Array.isArray(parsed.cards)) {
             this.callbacks.onPlanPayload?.(parsed as unknown as PlanPayload);
+            return;
+          }
+          if (parsed.surface === 'review' && Array.isArray(parsed.cards)) {
+            this.callbacks.onReviewPayload?.(parsed as unknown as ReviewPayload);
             return;
           }
           if (parsed.board && Array.isArray(parsed.cards)) {

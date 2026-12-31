@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "test": "npm run typecheck && npm run build && node --test test/markdown.test.mjs"
+    "test": "npm run typecheck && npm run build && node --test test/markdown.test.mjs test/review.test.mjs"
   },
   "dependencies": {
     "@danicat/mcp-app-kit-ui": "https://github.com/danicat/mcp-app-kit/releases/download/v0.6.0/mcp-app-kit-ui-0.6.0.tgz",

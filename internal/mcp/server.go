@@ -40,6 +40,7 @@ type Server struct {
 	miniAppsMu         sync.Mutex
 	registeredMiniApps map[string]bool
 	inlinePlanMeta     sdkmcp.Meta
+	inlineReviewMeta   sdkmcp.Meta
 
 	subMu sync.Mutex
 	subs  map[*sdkmcp.ServerSession]map[string]struct{}
@@ -50,9 +51,10 @@ type Server struct {
 	uploadClosed bool
 }
 
-// New constructs a single-board Tabby MCP server with 6 model-visible tools,
+// New constructs a single-board Tabby MCP server with 7 model-visible tools,
 // 5 app-only transport tools, 2 subscribable core resources, 0 prompts, and
-// the ui://tabby/app.html and ui://tabby/plan.html MCP App resources.
+// the ui://tabby/app.html, ui://tabby/plan.html, and ui://tabby/review.html
+// MCP App resources.
 func New(cfg Config) (*Server, error) {
 	if cfg.Repo == nil {
 		return nil, errors.New("mcp server requires a non-nil repository")
@@ -147,10 +149,22 @@ func (s *Server) registerUIResource() error {
 	); err != nil {
 		return err
 	}
-	return mcpui.AddUIResourceFunc(
+	if err := mcpui.AddUIResourceFunc(
 		s.srv,
 		PlanResourceURI,
 		"Tabby Sprint Planner",
+		s.loadAppHTML,
+		mcpui.ResourceMetaOptions{
+			PrefersBorder: new(false),
+			Scrollable:    new(false),
+		},
+	); err != nil {
+		return err
+	}
+	return mcpui.AddUIResourceFunc(
+		s.srv,
+		ReviewResourceURI,
+		"Tabby Review",
 		s.loadAppHTML,
 		mcpui.ResourceMetaOptions{
 			PrefersBorder: new(false),
@@ -196,6 +210,14 @@ func (s *Server) registerTools() error {
 		return fmt.Errorf("build tabby_plan metadata: %w", err)
 	}
 	s.inlinePlanMeta = inlinePlanMeta
+	inlineReviewMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
+		ResourceURI: ReviewResourceURI,
+		Visibility:  []string{"model", "app"},
+	})
+	if err != nil {
+		return fmt.Errorf("build tabby_review metadata: %w", err)
+	}
+	s.inlineReviewMeta = inlineReviewMeta
 	modelAppMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
 		Visibility: []string{"model", "app"},
 	})
@@ -315,6 +337,13 @@ func (s *Server) addMiniAppToolLocked(id string) {
 			Description: "Render a compact 3-tab inline planner (Backlog, Ready, Discuss) directly in chat with card TL;DRs so the user can move cards freely between tabs, add new ideas to Discuss, and send their plan back to chat.",
 			Meta:        s.inlinePlanMeta,
 		}, s.handlePlan)
+	case domain.MiniAppReview:
+		sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+			Name:        domain.MiniAppReview,
+			Title:       "Tabby Review",
+			Description: "Render a compact inline review card directly in chat for cards waiting on human approval or escalation triage so the user can choose Approve, Reject (with reason), Discuss, or Hold per card and send all decisions in one reply.",
+			Meta:        s.inlineReviewMeta,
+		}, s.handleReview)
 	}
 }
 

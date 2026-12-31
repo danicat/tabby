@@ -90,7 +90,8 @@ func (e *InvalidEnvModeError) Error() string {
 
 // MiniAppID constants identify registered Tabby inline chat mini-apps.
 const (
-	MiniAppPlan = "tabby_plan"
+	MiniAppPlan   = "tabby_plan"
+	MiniAppReview = "tabby_review"
 )
 
 // MiniAppDef describes a registered Tabby inline chat mini-app.
@@ -107,6 +108,11 @@ func RegisteredMiniApps() []MiniAppDef {
 			ID:          MiniAppPlan,
 			Label:       "Sprint Planner",
 			Description: "Organize Backlog, Ready, and Discuss cards directly in chat.",
+		},
+		{
+			ID:          MiniAppReview,
+			Label:       "Review",
+			Description: "Approve, reject with a reason, or discuss pending cards directly in chat.",
 		},
 	}
 }

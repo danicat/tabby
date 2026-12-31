@@ -14,6 +14,7 @@ import (
 const (
 	AppResourceURI      = "ui://tabby/app.html"
 	PlanResourceURI     = "ui://tabby/plan.html"
+	ReviewResourceURI   = "ui://tabby/review.html"
 	defaultMediaChunk   = 524288  // 512 KiB
 	maxMediaChunkBytes  = 1048576 // 1 MiB
 	maxUploadChunkBytes = 524288  // 512 KiB
@@ -103,6 +104,34 @@ type PlanOutput struct {
 	RecommendedReady   []string        `json:"recommended_ready,omitempty"`
 	RecommendedDiscuss []string        `json:"recommended_discuss,omitempty"`
 	Revision           uint64          `json:"revision"`
+}
+
+type ReviewInput struct {
+	Title   string   `json:"title,omitempty" jsonschema:"Optional heading for the inline review card (defaults to Pending Decisions)."`
+	Prompt  string   `json:"prompt,omitempty" jsonschema:"Optional one-sentence review prompt or context shown above the cards."`
+	CardIDs []string `json:"card_ids,omitempty" jsonschema:"Optional explicit list of card IDs to include in order."`
+	Tag     string   `json:"tag,omitempty" jsonschema:"Optional tag filter for pending decision cards."`
+	Query   string   `json:"query,omitempty" jsonschema:"Optional case-insensitive text search across pending decision cards."`
+	Limit   int      `json:"limit,omitempty" jsonschema:"Maximum pending decision cards to include (default 30, max 60)."`
+}
+
+type ReviewCard struct {
+	domain.CardSummary
+	ColumnLabel   string `json:"column_label"`
+	AttentionKind string `json:"attention_kind"`
+	Summary       string `json:"summary,omitempty"`
+	DiffStat      string `json:"diff_stat,omitempty"`
+}
+
+type ReviewOutput struct {
+	Surface       string          `json:"surface"`
+	Title         string          `json:"title"`
+	Prompt        string          `json:"prompt,omitempty"`
+	Settings      domain.Settings `json:"settings"`
+	Tags          []domain.TagDef `json:"tags,omitempty"`
+	Cards         []ReviewCard    `json:"cards"`
+	TotalMatching int             `json:"total_matching"`
+	Revision      uint64          `json:"revision"`
 }
 
 type QueryInput struct {
