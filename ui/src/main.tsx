@@ -38,10 +38,12 @@ import { TagsView } from './components/TagsView';
 import { WorkflowsView } from './components/WorkflowsView';
 import { useTabbyBoard } from './hooks/useTabbyBoard';
 import { IconRefresh, TabbyLogo } from './icons';
+import { resolveLayoutMode, type LayoutOverride } from './sidePaneHelpers';
 import type { ViewMode } from './types';
 
 function AppRoot(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('board');
+  const [layoutOverride, setLayoutOverride] = useState<LayoutOverride>('auto');
   const [newCardOpen, setNewCardOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editingColumnId, setEditingColumnId] = useState<string | null>(null);
@@ -159,10 +161,17 @@ function AppRoot(): JSX.Element {
     );
   }
 
-  // Side-pane pairing companion (aux_pane) when host advertises chat capabilities inside a narrow pane.
-  if (tabby.board && tabby.clientRef.current?.canPairWithChat() && isCompactViewport) {
-    return (
-      <>
+  const canPairWithChat = Boolean(tabby.clientRef.current?.canPairWithChat());
+  const layoutMode = resolveLayoutMode({
+    canPairWithChat,
+    isCompactViewport,
+    override: layoutOverride,
+  });
+  const showSidePane = Boolean(tabby.board && tabby.clientRef.current && layoutMode === 'sidepane');
+
+  return (
+    <>
+      {showSidePane && tabby.board && tabby.clientRef.current ? (
         <SidePaneView
           client={tabby.clientRef.current}
           board={tabby.board}
@@ -171,6 +180,7 @@ function AppRoot(): JSX.Element {
           showPrompts={Boolean(tabby.settings.show_prompts)}
           tags={tabby.tags}
           attention={tabby.attention}
+          liveRuns={tabby.liveRuns}
           selectedCardId={tabby.selectedCardId}
           selectedCard={tabby.selectedCard}
           cardLoading={tabby.cardLoading}
@@ -180,6 +190,7 @@ function AppRoot(): JSX.Element {
           onSelectCard={tabby.setSelectedCardId}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenNewCard={() => setNewCardOpen(true)}
+          onSwitchToFullBoard={() => setLayoutOverride('full')}
           onApproveCard={async (cardId) => {
             const target = tabby.cards.find((c) => c.id === cardId);
             if (target) await tabby.handleApproveCard(target);
@@ -189,238 +200,216 @@ function AppRoot(): JSX.Element {
             if (!target) return false;
             return tabby.handleRejectCard(target, reason);
           }}
+          onMoveCard={(cardId, targetCol, opts) => tabby.handleMoveCards([cardId], targetCol, opts)}
+          onCancelRun={tabby.handleCancelRun}
+          onReloadCard={tabby.loadCardDetail}
+          onRefreshBoard={() => tabby.refreshBoard()}
+          onEditingChange={tabby.setEditing}
           onUpdateCardPairing={tabby.handleUpdateCardPairing}
           onSavePrompt={tabby.handleSavePrompt}
           onDeletePrompt={tabby.handleDeletePrompt}
           onNotify={tabby.notify}
         />
-        <CreateCardModal
-          open={newCardOpen}
-          board={tabby.board}
-          allCards={tabby.cards}
-          workspaces={tabby.workspaces}
-          tags={tabby.tags}
-          knownTags={tabby.availableTags}
-          onClose={() => setNewCardOpen(false)}
-          onCreate={tabby.handleCreateCard}
-          onNotify={tabby.notify}
-        />
-        <SettingsModal
-          open={settingsOpen}
-          settings={tabby.settings}
-          storage={tabby.storage}
-          board={tabby.board}
-          workspaces={tabby.workspaces}
-          onClose={() => setSettingsOpen(false)}
-          onSaveSettings={tabby.handleSaveGlobalSettings}
-          onBackupNow={tabby.handleBackupNow}
-          onRestoreBackup={tabby.handleRestoreBackup}
-          onNotify={tabby.notify}
-        />
-        <ConfirmDialog
-          request={confirmReq}
-          onClose={() => setConfirmReq(null)}
-          onNotify={tabby.notify}
-        />
-      </>
-    );
-  }
+      ) : (
+        <div class="kit-app tabby-app">
+          <Header
+            viewMode={viewMode}
+            attentionCount={tabby.attention.length}
+            showPrompts={Boolean(tabby.settings.show_prompts)}
+            enableGCSStorage={Boolean(tabby.settings.enable_gcs_storage)}
+            storage={tabby.storage}
+            onChangeView={setViewMode}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onSwitchToSidePane={
+              canPairWithChat ? () => setLayoutOverride('sidepane') : undefined
+            }
+          />
 
-  return (
-    <div class="kit-app tabby-app">
-      <Header
-        viewMode={viewMode}
-        attentionCount={tabby.attention.length}
-        showPrompts={Boolean(tabby.settings.show_prompts)}
-        enableGCSStorage={Boolean(tabby.settings.enable_gcs_storage)}
-        storage={tabby.storage}
-        onChangeView={setViewMode}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+          {tabby.board && viewMode !== 'workflows' && viewMode !== 'tags' && viewMode !== 'prompts' && (
+            <FilterBar
+              searchQuery={tabby.searchQuery}
+              onSearchChange={tabby.setSearchQuery}
+              availableWorkspaces={tabby.availableWorkspaces}
+              selectedWorkspace={tabby.selectedWorkspace}
+              onSelectWorkspace={tabby.setSelectedWorkspace}
+              availableTags={tabby.availableTags}
+              selectedTag={tabby.selectedTag}
+              onSelectTag={tabby.setSelectedTag}
+              pairedOnly={tabby.pairedOnly}
+              onTogglePairedOnly={() => tabby.setPairedOnly((v) => !v)}
+              onClearFilters={tabby.handleClearFilters}
+              showBoardActions={viewMode === 'board'}
+              boardLocked={tabby.board.locked !== false}
+              onToggleBoardLock={() => void tabby.handleToggleBoardLock()}
+              onOpenNewCard={() => setNewCardOpen(true)}
+            />
+          )}
 
-      {tabby.board && viewMode !== 'workflows' && viewMode !== 'tags' && viewMode !== 'prompts' && (
-        <FilterBar
-          searchQuery={tabby.searchQuery}
-          onSearchChange={tabby.setSearchQuery}
-          availableWorkspaces={tabby.availableWorkspaces}
-          selectedWorkspace={tabby.selectedWorkspace}
-          onSelectWorkspace={tabby.setSelectedWorkspace}
-          availableTags={tabby.availableTags}
-          selectedTag={tabby.selectedTag}
-          onSelectTag={tabby.setSelectedTag}
-          pairedOnly={tabby.pairedOnly}
-          onTogglePairedOnly={() => tabby.setPairedOnly((v) => !v)}
-          onClearFilters={tabby.handleClearFilters}
-          showBoardActions={viewMode === 'board'}
-          boardLocked={tabby.board.locked !== false}
-          onToggleBoardLock={() => void tabby.handleToggleBoardLock()}
-          onOpenNewCard={() => setNewCardOpen(true)}
-        />
-      )}
-
-      {tabby.syncError && (
-        <div class="kit-notice-banner-slot">
-          <div class="kit-notice-banner kit-notice-banner-warning" role="status">
-            <span class="kit-notice-banner-text">Live updates paused: {tabby.syncError}</span>
-            <div class="kit-notice-banner-actions">
-              <button type="button" class="kit-btn kit-notice-banner-btn" onClick={() => void tabby.refreshBoard()}>
-                <IconRefresh size={13} />
-                <span>Reconnect</span>
-              </button>
+          {tabby.syncError && (
+            <div class="kit-notice-banner-slot">
+              <div class="kit-notice-banner kit-notice-banner-warning" role="status">
+                <span class="kit-notice-banner-text">Live updates paused: {tabby.syncError}</span>
+                <div class="kit-notice-banner-actions">
+                  <button type="button" class="kit-btn kit-notice-banner-btn" onClick={() => void tabby.refreshBoard()}>
+                    <IconRefresh size={13} />
+                    <span>Reconnect</span>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {tabby.bootError && (
-        <div class="kit-notice-banner-slot">
-          <div class="kit-notice-banner kit-notice-banner-danger" role="alert">
-            <span class="kit-notice-banner-text">{tabby.bootError}</span>
-            <div class="kit-notice-banner-actions">
-              <button type="button" class="kit-btn kit-notice-banner-btn" onClick={() => void tabby.refreshBoard()}>
-                Retry
-              </button>
+          {tabby.bootError && (
+            <div class="kit-notice-banner-slot">
+              <div class="kit-notice-banner kit-notice-banner-danger" role="alert">
+                <span class="kit-notice-banner-text">{tabby.bootError}</span>
+                <div class="kit-notice-banner-actions">
+                  <button type="button" class="kit-btn kit-notice-banner-btn" onClick={() => void tabby.refreshBoard()}>
+                    Retry
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
+
+          <main class={`kit-zone-stage tabby-stage${viewMode !== 'board' ? ' is-scrollable' : ''}`}>
+            {tabby.phase === 'connecting' && !tabby.board && (
+              <div class="tabby-empty-state">
+                <p>Connecting to Tabby...</p>
+              </div>
+            )}
+
+            {tabby.board && viewMode === 'board' && (
+              <BoardView
+                board={tabby.board}
+                cards={tabby.filteredCards}
+                tags={tabby.tags}
+                attention={tabby.attention}
+                liveRuns={tabby.liveRuns}
+                selectedWorkspace={tabby.selectedWorkspace}
+                selectedTag={tabby.selectedTag}
+                onSelectCard={tabby.setSelectedCardId}
+                onMoveCards={(ids, col) => void tabby.handleMoveCards(ids, col)}
+                onClearColumn={tabby.handleClearColumn}
+                onWorkspaceClick={tabby.handleWorkspaceClick}
+                onTagClick={tabby.handleTagClick}
+                onSetColumnState={(colId, st) => void tabby.handleSetColumnState(colId, st)}
+                onOpenColumnSettings={(colId) => {
+                  setAddingColumn(false);
+                  setEditingColumnId(colId);
+                }}
+                onAddColumn={() => {
+                  setEditingColumnId(null);
+                  setAddingColumn(true);
+                }}
+                onReorderColumns={(ids) => void tabby.handleReorderColumns(ids)}
+                onDraggingChange={tabby.setDragging}
+              />
+            )}
+
+            {tabby.board && viewMode === 'focus' && (
+              <FocusView
+                board={tabby.board}
+                cards={tabby.filteredCards}
+                tags={tabby.tags}
+                attention={tabby.attention}
+                liveRuns={tabby.liveRuns}
+                selectedWorkspace={tabby.selectedWorkspace}
+                selectedTag={tabby.selectedTag}
+                onSelectCard={tabby.setSelectedCardId}
+                onMoveCard={async (cardId, col) => {
+                  await tabby.handleMoveCards([cardId], col);
+                }}
+                onWorkspaceClick={tabby.handleWorkspaceClick}
+                onTagClick={tabby.handleTagClick}
+                onApproveCard={tabby.handleApproveCard}
+                onRejectCard={async (card, reason) => {
+                  await tabby.handleRejectCard(card, reason);
+                }}
+                onRetryCard={tabby.handleRetryCard}
+                onCancelRun={tabby.handleCancelRun}
+                onFetchRunDetail={tabby.handleFetchRunDetail}
+                onSetColumnState={(colId, st) => void tabby.handleSetColumnState(colId, st)}
+                onOpenColumnSettings={(colId) => {
+                  setAddingColumn(false);
+                  setEditingColumnId(colId);
+                }}
+                onNotify={tabby.notify}
+              />
+            )}
+
+            {tabby.board && viewMode === 'prompts' && tabby.settings.show_prompts && (
+              <PromptsView
+                prompts={tabby.prompts}
+                onSavePrompt={tabby.handleSavePrompt}
+                onDeletePrompt={tabby.handleDeletePrompt}
+                onEditingChange={tabby.setEditing}
+              />
+            )}
+
+            {tabby.board && viewMode === 'workflows' && (
+              <WorkflowsView
+                board={tabby.board}
+                workflows={tabby.workflows}
+                onSaveWorkflow={tabby.handleSaveWorkflow}
+                onDeleteWorkflow={tabby.handleDeleteWorkflow}
+                onEditingChange={tabby.setEditing}
+              />
+            )}
+
+            {tabby.board && viewMode === 'tags' && (
+              <TagsView
+                tags={tabby.tags}
+                cards={tabby.cards}
+                onSaveTag={tabby.handleSaveTag}
+                onDeleteTag={tabby.handleDeleteTag}
+                onEditingChange={tabby.setEditing}
+              />
+            )}
+
+            {tabby.board && viewMode === 'archive' && (
+              <ArchiveView
+                board={tabby.board}
+                cards={tabby.filteredArchivedCards}
+                loading={tabby.archiveLoading}
+                tags={tabby.tags}
+                selectedWorkspace={tabby.selectedWorkspace}
+                selectedTag={tabby.selectedTag}
+                onSelectCard={tabby.setSelectedCardId}
+                onRestoreCard={tabby.handleRestoreCard}
+                onWorkspaceClick={tabby.handleWorkspaceClick}
+                onTagClick={tabby.handleTagClick}
+              />
+            )}
+          </main>
+
+          {tabby.selectedCardId && tabby.board && tabby.clientRef.current && (
+            <CardDrawer
+              client={tabby.clientRef.current}
+              board={tabby.board}
+              allCards={tabby.cards}
+              workspaces={tabby.workspaces}
+              tags={tabby.tags}
+              knownTags={tabby.availableTags}
+              card={tabby.selectedCard}
+              loading={tabby.cardLoading}
+              liveRun={tabby.activeLiveRun}
+              selectedTag={tabby.selectedTag}
+              onSelectCard={tabby.setSelectedCardId}
+              onTagClick={tabby.handleTagClick}
+              onClose={() => tabby.setSelectedCardId(null)}
+              onReloadCard={tabby.loadCardDetail}
+              onRefreshBoard={() => tabby.refreshBoard()}
+              onFetchRunDetail={tabby.handleFetchRunDetail}
+              onMoveCard={(cardId, targetCol, opts) => tabby.handleMoveCards([cardId], targetCol, opts)}
+              onArchiveCard={tabby.handleArchiveCard}
+              onRestoreCard={tabby.handleRestoreCard}
+              onRequestConfirm={setConfirmReq}
+              onNotify={tabby.notify}
+              onEditingChange={tabby.setEditing}
+            />
+          )}
         </div>
-      )}
-
-      <main class={`kit-zone-stage tabby-stage${viewMode !== 'board' ? ' is-scrollable' : ''}`}>
-        {tabby.phase === 'connecting' && !tabby.board && (
-          <div class="tabby-empty-state">
-            <p>Connecting to Tabby...</p>
-          </div>
-        )}
-
-        {tabby.board && viewMode === 'board' && (
-          <BoardView
-            board={tabby.board}
-            cards={tabby.filteredCards}
-            tags={tabby.tags}
-            attention={tabby.attention}
-            liveRuns={tabby.liveRuns}
-            selectedWorkspace={tabby.selectedWorkspace}
-            selectedTag={tabby.selectedTag}
-            onSelectCard={tabby.setSelectedCardId}
-            onMoveCards={(ids, col) => void tabby.handleMoveCards(ids, col)}
-            onClearColumn={tabby.handleClearColumn}
-            onWorkspaceClick={tabby.handleWorkspaceClick}
-            onTagClick={tabby.handleTagClick}
-            onSetColumnState={(colId, st) => void tabby.handleSetColumnState(colId, st)}
-            onOpenColumnSettings={(colId) => {
-              setAddingColumn(false);
-              setEditingColumnId(colId);
-            }}
-            onAddColumn={() => {
-              setEditingColumnId(null);
-              setAddingColumn(true);
-            }}
-            onReorderColumns={(ids) => void tabby.handleReorderColumns(ids)}
-            onDraggingChange={tabby.setDragging}
-          />
-        )}
-
-        {tabby.board && viewMode === 'focus' && (
-          <FocusView
-            board={tabby.board}
-            cards={tabby.filteredCards}
-            tags={tabby.tags}
-            attention={tabby.attention}
-            liveRuns={tabby.liveRuns}
-            selectedWorkspace={tabby.selectedWorkspace}
-            selectedTag={tabby.selectedTag}
-            onSelectCard={tabby.setSelectedCardId}
-            onMoveCard={async (cardId, col) => {
-              await tabby.handleMoveCards([cardId], col);
-            }}
-            onWorkspaceClick={tabby.handleWorkspaceClick}
-            onTagClick={tabby.handleTagClick}
-            onApproveCard={tabby.handleApproveCard}
-            onRejectCard={async (card, reason) => {
-              await tabby.handleRejectCard(card, reason);
-            }}
-            onRetryCard={tabby.handleRetryCard}
-            onCancelRun={tabby.handleCancelRun}
-            onFetchRunDetail={tabby.handleFetchRunDetail}
-            onSetColumnState={(colId, st) => void tabby.handleSetColumnState(colId, st)}
-            onOpenColumnSettings={(colId) => {
-              setAddingColumn(false);
-              setEditingColumnId(colId);
-            }}
-            onNotify={tabby.notify}
-          />
-        )}
-
-        {tabby.board && viewMode === 'prompts' && tabby.settings.show_prompts && (
-          <PromptsView
-            prompts={tabby.prompts}
-            onSavePrompt={tabby.handleSavePrompt}
-            onDeletePrompt={tabby.handleDeletePrompt}
-            onEditingChange={tabby.setEditing}
-          />
-        )}
-
-        {tabby.board && viewMode === 'workflows' && (
-          <WorkflowsView
-            board={tabby.board}
-            workflows={tabby.workflows}
-            onSaveWorkflow={tabby.handleSaveWorkflow}
-            onDeleteWorkflow={tabby.handleDeleteWorkflow}
-            onEditingChange={tabby.setEditing}
-          />
-        )}
-
-        {tabby.board && viewMode === 'tags' && (
-          <TagsView
-            tags={tabby.tags}
-            cards={tabby.cards}
-            onSaveTag={tabby.handleSaveTag}
-            onDeleteTag={tabby.handleDeleteTag}
-            onEditingChange={tabby.setEditing}
-          />
-        )}
-
-        {tabby.board && viewMode === 'archive' && (
-          <ArchiveView
-            board={tabby.board}
-            cards={tabby.filteredArchivedCards}
-            loading={tabby.archiveLoading}
-            tags={tabby.tags}
-            selectedWorkspace={tabby.selectedWorkspace}
-            selectedTag={tabby.selectedTag}
-            onSelectCard={tabby.setSelectedCardId}
-            onRestoreCard={tabby.handleRestoreCard}
-            onWorkspaceClick={tabby.handleWorkspaceClick}
-            onTagClick={tabby.handleTagClick}
-          />
-        )}
-      </main>
-
-      {tabby.selectedCardId && tabby.board && tabby.clientRef.current && (
-        <CardDrawer
-          client={tabby.clientRef.current}
-          board={tabby.board}
-          allCards={tabby.cards}
-          workspaces={tabby.workspaces}
-          tags={tabby.tags}
-          knownTags={tabby.availableTags}
-          card={tabby.selectedCard}
-          loading={tabby.cardLoading}
-          liveRun={tabby.activeLiveRun}
-          selectedTag={tabby.selectedTag}
-          onSelectCard={tabby.setSelectedCardId}
-          onTagClick={tabby.handleTagClick}
-          onClose={() => tabby.setSelectedCardId(null)}
-          onReloadCard={tabby.loadCardDetail}
-          onRefreshBoard={() => tabby.refreshBoard()}
-          onFetchRunDetail={tabby.handleFetchRunDetail}
-          onMoveCard={(cardId, targetCol, opts) => tabby.handleMoveCards([cardId], targetCol, opts)}
-          onArchiveCard={tabby.handleArchiveCard}
-          onRestoreCard={tabby.handleRestoreCard}
-          onRequestConfirm={setConfirmReq}
-          onNotify={tabby.notify}
-          onEditingChange={tabby.setEditing}
-        />
       )}
 
       <CreateCardModal
@@ -471,7 +460,7 @@ function AppRoot(): JSX.Element {
         onClose={() => setConfirmReq(null)}
         onNotify={tabby.notify}
       />
-    </div>
+    </>
   );
 }
 

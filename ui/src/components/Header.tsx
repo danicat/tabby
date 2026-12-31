@@ -22,6 +22,7 @@ import {
   IconFocus,
   IconMessage,
   IconSettings,
+  IconShrink,
   IconTag,
   IconWorkflows,
 } from '../icons';
@@ -35,6 +36,7 @@ interface HeaderProps {
   storage: StorageStatus;
   onChangeView: (mode: ViewMode) => void;
   onOpenSettings: () => void;
+  onSwitchToSidePane?: () => void;
 }
 
 function storagePillLabel(storage: StorageStatus): string {
@@ -74,6 +76,7 @@ export function Header({
   storage,
   onChangeView,
   onOpenSettings,
+  onSwitchToSidePane,
 }: HeaderProps): JSX.Element {
   return (
     <header class="kit-zone-header tabby-header">
@@ -177,6 +180,18 @@ export function Header({
               <span class={`tabby-storage-dot is-${storage.sync_state || 'synced'}`} aria-hidden="true" />
             )}
             <span>{storagePillLabel(storage)}</span>
+          </button>
+        )}
+        {onSwitchToSidePane && (
+          <button
+            type="button"
+            class="kit-btn kit-btn-ghost tabby-sm-btn tabby-layout-toggle-btn"
+            aria-label="Switch to Side pane"
+            data-kit-tooltip="Switch to compact side pane"
+            onClick={onSwitchToSidePane}
+          >
+            <IconShrink size={14} />
+            <span>Side pane</span>
           </button>
         )}
         <button

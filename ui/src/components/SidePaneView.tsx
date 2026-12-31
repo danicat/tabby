@@ -21,6 +21,7 @@ import {
   IconArrowRight,
   IconCheck,
   IconClose,
+  IconExpand,
   IconFolder,
   IconPaperclip,
   IconPlus,
@@ -28,9 +29,11 @@ import {
   IconSearch,
   IconSend,
   IconSettings,
+  IconStop,
 } from '../icons';
 import { renderMarkdown } from '../markdown';
 import type { TabbyClient } from '../mcp';
+import { getCardRunState, getRecentSidePaneComments } from '../sidePaneHelpers';
 import { buildTagMap, renderTagPill } from '../tags';
 import {
   workspaceBasename,
@@ -38,9 +41,12 @@ import {
   type Board,
   type Card,
   type CardSummary,
+  type Column,
+  type LiveRun,
   type PromptDef,
   type TagDef,
 } from '../types';
+import { formatTimestamp } from './drawer/ActivityFeed';
 import { FilterCombobox } from './FilterCombobox';
 import { createMarkdownClickHandler, ImageLightbox } from './markdownInteraction';
 import { PromptEditorForm } from './PromptEditorForm';
@@ -56,6 +62,7 @@ interface SidePaneViewProps {
   showPrompts: boolean;
   tags: TagDef[];
   attention: AttentionItem[];
+  liveRuns: LiveRun[];
   selectedCardId: string | null;
   selectedCard: Card | null;
   cardLoading: boolean;
@@ -65,8 +72,18 @@ interface SidePaneViewProps {
   onSelectCard: (cardId: string | null) => void;
   onOpenSettings: () => void;
   onOpenNewCard: () => void;
+  onSwitchToFullBoard?: () => void;
   onApproveCard: (cardId: string) => Promise<void>;
   onRejectCard: (cardId: string, reason: string) => Promise<boolean>;
+  onMoveCard: (
+    cardId: string,
+    targetColumn: Column,
+    opts?: { reason?: string },
+  ) => Promise<boolean>;
+  onCancelRun: (cardId: string) => Promise<void>;
+  onReloadCard: (cardId: string) => Promise<void>;
+  onRefreshBoard: () => Promise<void>;
+  onEditingChange: (editing: boolean) => void;
   onUpdateCardPairing: (cardId: string, patch: { paired?: boolean }) => Promise<void>;
   onSavePrompt: (input: { name: string; body: string; previous_name?: string }) => Promise<void>;
   onDeletePrompt: (name: string) => Promise<void>;
@@ -171,6 +188,7 @@ export function SidePaneView({
   showPrompts,
   tags,
   attention,
+  liveRuns,
   selectedCardId,
   selectedCard,
   cardLoading,
@@ -180,8 +198,14 @@ export function SidePaneView({
   onSelectCard,
   onOpenSettings,
   onOpenNewCard,
+  onSwitchToFullBoard,
   onApproveCard,
   onRejectCard,
+  onMoveCard,
+  onCancelRun,
+  onReloadCard,
+  onRefreshBoard,
+  onEditingChange,
   onUpdateCardPairing,
   onSavePrompt,
   onDeletePrompt,
@@ -202,9 +226,10 @@ export function SidePaneView({
   const [attachedLabel, setAttachedLabel] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  // Detail reject inline composer.
+  // Detail reject and inline comment composer state.
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [commentDraft, setCommentDraft] = useState('');
 
   // Prompts drawer editor state.
   const [promptEditor, setPromptEditor] = useState<'closed' | 'new' | { edit: PromptDef }>('closed');
@@ -215,6 +240,17 @@ export function SidePaneView({
       setView('cards');
     }
   }, [showPrompts, view]);
+
+  useEffect(() => {
+    setRejectOpen(false);
+    setRejectReason('');
+    setCommentDraft('');
+  }, [selectedCardId]);
+
+  useEffect(() => {
+    onEditingChange(Boolean(commentDraft.trim()) || rejectOpen || promptEditor !== 'closed');
+    return () => onEditingChange(false);
+  }, [commentDraft, rejectOpen, promptEditor, onEditingChange]);
 
   // Prune checked IDs that no longer exist on the active board.
   useEffect(() => {
@@ -254,6 +290,19 @@ export function SidePaneView({
     }
     return set;
   }, [attention]);
+
+  const liveRunByCardId = useMemo(() => {
+    const map = new Map<string, LiveRun>();
+    for (const run of liveRuns) {
+      map.set(run.card_id, run);
+    }
+    return map;
+  }, [liveRuns]);
+
+  const columnOptions = useMemo(
+    () => board.columns.map((c) => ({ value: c.id, label: c.label })),
+    [board.columns],
+  );
 
   const workspaceOptions = useMemo(() => {
     const distinct = new Set<string>();
@@ -312,6 +361,14 @@ export function SidePaneView({
   const detailHtml = useMemo(
     () => (detailCard?.description ? renderMarkdown(detailCard.description) : ''),
     [detailCard?.description],
+  );
+  const detailRunState = useMemo(
+    () => (detailCard ? getCardRunState(detailCard, liveRunByCardId) : null),
+    [detailCard, liveRunByCardId],
+  );
+  const detailComments = useMemo(
+    () => getRecentSidePaneComments(detailCard?.events),
+    [detailCard?.events],
   );
 
   const checkedCards = useMemo(
@@ -439,6 +496,50 @@ export function SidePaneView({
     }
   };
 
+  const handleStopRunWithGuard = async (cardId: string) => {
+    setBusyKey(`stop:${cardId}`);
+    try {
+      await onCancelRun(cardId);
+    } catch (err) {
+      onNotify('danger', err instanceof Error ? err.message : 'Could not stop active run.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleQuickMove = async (cardId: string, nextColumnId: string) => {
+    if (!nextColumnId || detailCard?.column === nextColumnId) return;
+    const targetCol = board.columns.find((c) => c.id === nextColumnId);
+    if (!targetCol) return;
+    setBusyKey(`move:${cardId}`);
+    try {
+      await onMoveCard(cardId, targetCol);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handlePostComment = async (e: Event, cardId: string) => {
+    e.preventDefault();
+    const body = commentDraft.trim();
+    if (!body || busyKey !== null) return;
+    setBusyKey(`comment:${cardId}`);
+    try {
+      await client.addNote({
+        card_id: cardId,
+        body,
+        author: 'human',
+      });
+      setCommentDraft('');
+      onNotify('success', 'Comment added.');
+      await Promise.all([onReloadCard(cardId), onRefreshBoard()]);
+    } catch (err) {
+      onNotify('danger', err instanceof Error ? err.message : 'Could not post comment.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleMarkdownClick = useMemo(
     () => createMarkdownClickHandler(client, onNotify, setLightboxUrl),
     [client, onNotify],
@@ -473,77 +574,103 @@ export function SidePaneView({
 
   const renderCardRow = (c: CardSummary, isAttention: boolean) => {
     const checked = checkedIds.has(c.id);
+    const runState = getCardRunState(c, liveRunByCardId);
     return (
-      <div key={c.id} class={`tabby-sp-row${checked ? ' is-checked' : ''}`}>
-        <label
-          class="tabby-sp-row-check"
-          data-kit-tooltip={checked ? 'Remove from batch' : 'Select for batch send or attach'}
-        >
-          <input
-            type="checkbox"
-            checked={checked}
-            aria-label={`Select ${c.id}`}
-            onChange={() => toggleChecked(c.id)}
-          />
-        </label>
+      <div
+        key={c.id}
+        class={`tabby-sp-row${checked ? ' is-checked' : ''}${runState.isRunning ? ' is-running' : ''}`}
+      >
+        <div class="tabby-sp-row-top">
+          <label
+            class="tabby-sp-row-check"
+            data-kit-tooltip={checked ? 'Remove from batch' : 'Select for batch send or attach'}
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              aria-label={`Select ${c.id}`}
+              onChange={() => toggleChecked(c.id)}
+            />
+          </label>
 
-        <button
-          type="button"
-          class="tabby-sp-row-main"
-          onClick={() => onSelectCard(c.id)}
-        >
-          <div class="tabby-sp-card-top">
-            <span class="tabby-card-id">{c.id}</span>
-            <span class="tabby-sp-col-pill">{colLabelById.get(c.column) ?? c.column}</span>
-            {c.paired && <span class="tabby-paired-badge">Paired</span>}
-          </div>
-          <div class="tabby-sp-card-name">{c.title}</div>
-          {c.environment?.path && (
-            <div class="tabby-sp-card-sub">
-              <IconFolder size={11} />
-              <span>{workspaceBasename(c.environment.path)}</span>
+          <button
+            type="button"
+            class="tabby-sp-row-main"
+            onClick={() => onSelectCard(c.id)}
+          >
+            <div class="tabby-sp-card-top">
+              <span class="tabby-card-id">{c.id}</span>
+              <span class="tabby-sp-col-pill">{colLabelById.get(c.column) ?? c.column}</span>
+              {c.paired && <span class="tabby-paired-badge">Paired</span>}
             </div>
-          )}
-        </button>
+            <div class="tabby-sp-card-name">{c.title}</div>
+            {c.environment?.path && (
+              <div class="tabby-sp-card-sub">
+                <IconFolder size={11} />
+                <span>{workspaceBasename(c.environment.path)}</span>
+              </div>
+            )}
+          </button>
 
-        <div class="tabby-sp-row-actions">
-          {isAttention && (
-            <button
-              type="button"
-              class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
-              aria-label={`Approve ${c.id}`}
-              data-kit-tooltip="Approve and advance"
-              disabled={busyKey !== null}
-              onClick={() => void handleApproveWithGuard(c.id)}
-            >
-              <IconCheck size={13} />
-            </button>
-          )}
-          {client.canUpdateModelContext() && (
-            <button
-              type="button"
-              class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
-              aria-label={`Attach ${c.id}`}
-              data-kit-tooltip="Attach to next message"
-              disabled={busyKey !== null}
-              onClick={() => void handleAttachCards([c])}
-            >
-              <IconPaperclip size={13} />
-            </button>
-          )}
-          {client.canSendMessage() && (
-            <button
-              type="button"
-              class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
-              aria-label={`Send ${c.id} to chat`}
-              data-kit-tooltip="Send to chat"
-              disabled={busyKey !== null}
-              onClick={() => void handleSendCards([c])}
-            >
-              <IconSend size={13} />
-            </button>
-          )}
+          <div class="tabby-sp-row-actions">
+            {isAttention && (
+              <button
+                type="button"
+                class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
+                aria-label={`Approve ${c.id}`}
+                data-kit-tooltip="Approve and advance"
+                disabled={busyKey !== null}
+                onClick={() => void handleApproveWithGuard(c.id)}
+              >
+                <IconCheck size={13} />
+              </button>
+            )}
+            {client.canUpdateModelContext() && (
+              <button
+                type="button"
+                class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
+                aria-label={`Attach ${c.id}`}
+                data-kit-tooltip="Attach to next message"
+                disabled={busyKey !== null}
+                onClick={() => void handleAttachCards([c])}
+              >
+                <IconPaperclip size={13} />
+              </button>
+            )}
+            {client.canSendMessage() && (
+              <button
+                type="button"
+                class="kit-btn kit-btn-ghost kit-btn-icon tabby-xs-icon-btn"
+                aria-label={`Send ${c.id} to chat`}
+                data-kit-tooltip="Send to chat"
+                disabled={busyKey !== null}
+                onClick={() => void handleSendCards([c])}
+              >
+                <IconSend size={13} />
+              </button>
+            )}
+          </div>
         </div>
+
+        {runState.isRunning && (
+          <div class="tabby-sp-row-run" role="status">
+            <div class="tabby-sp-row-run-status">
+              <span class="tabby-pulse-dot" aria-hidden="true" />
+              <span class="tabby-sp-row-run-msg">{runState.statusText}</span>
+            </div>
+            <button
+              type="button"
+              class="kit-btn kit-btn-danger tabby-sp-stop-btn"
+              aria-label={`Stop run on ${c.id}`}
+              data-kit-tooltip="Stop active run"
+              disabled={busyKey !== null}
+              onClick={() => void handleStopRunWithGuard(c.id)}
+            >
+              <IconStop size={11} />
+              <span>{busyKey === `stop:${c.id}` ? 'Stopping...' : 'Stop run'}</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   };
@@ -555,6 +682,10 @@ export function SidePaneView({
     emptyHint?: string,
   ) => {
     const expanded = openLanes[key];
+    const runningCount = items.reduce(
+      (acc, c) => acc + (getCardRunState(c, liveRunByCardId).isRunning ? 1 : 0),
+      0,
+    );
     return (
       <section class="tabby-sp-lane" aria-label={title}>
         <button
@@ -570,6 +701,12 @@ export function SidePaneView({
           </span>
           <span class="tabby-sp-lane-title">{title}</span>
           <span class="tabby-sp-lane-count">{items.length}</span>
+          {runningCount > 0 && (
+            <span class="tabby-sp-lane-running">
+              <span class="tabby-pulse-dot" aria-hidden="true" />
+              <span>{runningCount} running</span>
+            </span>
+          )}
         </button>
 
         {expanded && (
@@ -621,6 +758,17 @@ export function SidePaneView({
                 Prompts
               </button>
             </div>
+          )}
+          {onSwitchToFullBoard && (
+            <button
+              type="button"
+              class="kit-btn kit-btn-ghost kit-btn-icon"
+              aria-label="Switch to Full board"
+              data-kit-tooltip="Full board"
+              onClick={onSwitchToFullBoard}
+            >
+              <IconExpand size={14} />
+            </button>
           )}
           <button
             type="button"
@@ -760,9 +908,28 @@ export function SidePaneView({
             ) : detailCard ? (
               <>
                 <div class="tabby-sp-detail-head">
-                  <span class="tabby-sp-col-pill">
-                    {colLabelById.get(detailCard.column) ?? detailCard.column}
-                  </span>
+                  <div class="tabby-sp-move-row">
+                    {!detailCard.archived ? (
+                      <>
+                        <span class="tabby-sp-move-label">Column</span>
+                        <div class="tabby-sp-move-select">
+                          <FilterCombobox
+                            value={detailCard.column}
+                            options={columnOptions}
+                            placeholder="Move to column"
+                            ariaLabel="Move card to column"
+                            compact
+                            disabled={busyKey !== null}
+                            onChange={(nextColId) => void handleQuickMove(detailCard.id, nextColId)}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <span class="tabby-sp-col-pill">
+                        {colLabelById.get(detailCard.column) ?? detailCard.column}
+                      </span>
+                    )}
+                  </div>
                   <h2 class="tabby-sp-card-title">{detailCard.title}</h2>
                   <div class="tabby-sp-meta-row">
                     {detailCard.environment?.path && (
@@ -776,6 +943,31 @@ export function SidePaneView({
                     ))}
                   </div>
                 </div>
+
+                {detailRunState?.isRunning && (
+                  <div class="tabby-sp-run-banner" role="status">
+                    <div class="tabby-sp-run-banner-info">
+                      <span class="tabby-pulse-dot" aria-hidden="true" />
+                      <div class="tabby-sp-run-banner-text">
+                        <strong>
+                          Running in {colLabelById.get(detailRunState.columnId) ?? detailRunState.columnId}
+                        </strong>
+                        {detailRunState.liveRun?.last_message?.trim() && (
+                          <p class="tabby-sp-run-banner-msg">{detailRunState.statusText}</p>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="kit-btn kit-btn-danger tabby-sm-btn"
+                      disabled={busyKey !== null}
+                      onClick={() => void handleStopRunWithGuard(detailCard.id)}
+                    >
+                      <IconStop size={12} />
+                      <span>{busyKey === `stop:${detailCard.id}` ? 'Stopping...' : 'Stop run'}</span>
+                    </button>
+                  </div>
+                )}
 
                 {attentionIds.has(detailCard.id) && (
                   <div class="tabby-sp-review-bar">
@@ -839,6 +1031,69 @@ export function SidePaneView({
                 ) : (
                   <p class="tabby-sp-muted">No description yet.</p>
                 )}
+
+                <section class="tabby-sp-comments" aria-label="Comments">
+                  <h3 class="tabby-sp-section-title">Comments</h3>
+                  <form
+                    class="tabby-sp-comment-form"
+                    onSubmit={(e) => void handlePostComment(e, detailCard.id)}
+                  >
+                    <textarea
+                      class="kit-input tabby-textarea tabby-sp-comment-input"
+                      rows={2}
+                      placeholder="Add a comment... (⌘↵ posts)"
+                      aria-label="Add a comment"
+                      value={commentDraft}
+                      disabled={busyKey !== null}
+                      onInput={(e) => setCommentDraft((e.target as HTMLTextAreaElement).value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          void handlePostComment(e, detailCard.id);
+                        }
+                      }}
+                    />
+                    <div class="tabby-sp-comment-actions">
+                      <button
+                        type="submit"
+                        class="kit-btn kit-btn-primary tabby-sm-btn"
+                        disabled={!commentDraft.trim() || busyKey !== null}
+                      >
+                        {busyKey === `comment:${detailCard.id}` ? 'Posting...' : 'Post comment'}
+                      </button>
+                    </div>
+                  </form>
+
+                  {detailComments.length > 0 && (
+                    <ol class="tabby-sp-comment-list">
+                      {detailComments.map((ev) => (
+                        <li key={ev.id} class="tabby-sp-comment-item">
+                          <div class="tabby-sp-comment-head">
+                            <span class="tabby-sp-comment-actor">
+                              {ev.author === 'human' ? 'You' : 'Agent'}
+                            </span>
+                            {ev.kind !== 'commented' && (
+                              <span class="tabby-sp-comment-kind">
+                                {ev.kind.replaceAll('_', ' ')}
+                              </span>
+                            )}
+                            <span class="tabby-sp-comment-time">
+                              {formatTimestamp(ev.timestamp)}
+                            </span>
+                          </div>
+                          {ev.body && (
+                            <div
+                              class="md tabby-sp-comment-body"
+                              onClick={handleMarkdownClick}
+                              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by renderMarkdown
+                              dangerouslySetInnerHTML={{ __html: renderMarkdown(ev.body) }}
+                            />
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
               </>
             ) : (
               <div class="tabby-sp-empty">Card not found.</div>
