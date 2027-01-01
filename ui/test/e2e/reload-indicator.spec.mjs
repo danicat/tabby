@@ -29,8 +29,40 @@ test.afterAll(async () => {
 
 const RELOAD_CMD = 'agy plugin disable tabby && agy plugin enable tabby';
 
+async function assertSingleRowHeader(frame) {
+  const header = frame.locator('.tabby-header');
+  const headerBox = await header.boundingBox();
+  expect(headerBox).not.toBeNull();
+  expect(headerBox.height).toBeLessThanOrEqual(60);
+
+  const actions = frame.locator('.tabby-header-end > *');
+  const count = await actions.count();
+  expect(count).toBeGreaterThanOrEqual(2);
+
+  const centers = [];
+  for (let i = 0; i < count; i += 1) {
+    const box = await actions.nth(i).boundingBox();
+    if (box) {
+      centers.push(box.y + box.height / 2);
+    }
+  }
+  expect(centers.length).toBeGreaterThanOrEqual(2);
+  const minCenter = Math.min(...centers);
+  const maxCenter = Math.max(...centers);
+  expect(maxCenter - minCenter).toBeLessThanOrEqual(4);
+}
+
+async function assertCommandReadableWithoutClipping(cmdLocator) {
+  await expect(cmdLocator).toHaveText(RELOAD_CMD);
+  const metrics = await cmdLocator.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+}
+
 test('up-to-date binary renders no reload indicator and zero header height shift', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   const board = createBoardState({ reload_recommended: false });
   const { frame } = await mountTabbyApp(page, server.baseUrl, {
     theme: 'light',
@@ -48,7 +80,7 @@ test('up-to-date binary renders no reload indicator and zero header height shift
 });
 
 test('stale binary on idle board shows calm header pill, copyable command popover, and Settings card', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   const board = createBoardState({
     reload_recommended: true,
     live_runs: [],
@@ -63,6 +95,7 @@ test('stale binary on idle board shows calm header pill, copyable command popove
   await expect(pill).toBeVisible();
   await expect(pill).toContainText('Update ready');
   await expect(pill.locator('.tabby-reload-runs-chip')).toHaveCount(0);
+  await assertSingleRowHeader(frame);
 
   // Clicking pill opens calm popover with copyable command and idle note.
   await pill.click();
@@ -70,7 +103,7 @@ test('stale binary on idle board shows calm header pill, copyable command popove
   await expect(popover).toBeVisible();
   await expect(popover).toContainText('Update ready — reload plugin');
   await expect(popover).toContainText('Board is idle — safe to reload now.');
-  await expect(popover.locator('.tabby-reload-cmd')).toHaveText(RELOAD_CMD);
+  await assertCommandReadableWithoutClipping(popover.locator('.tabby-reload-cmd'));
 
   // Copy button works cleanly.
   const copyBtn = popover.getByRole('button', { name: 'Copy reload command' });
@@ -81,16 +114,17 @@ test('stale binary on idle board shows calm header pill, copyable command popove
   await page.keyboard.press('Escape');
   await expect(popover).toHaveCount(0);
 
-  // Settings modal also renders the calm reload card.
+  // Settings modal also renders the calm reload card with full readable command.
   await frame.getByRole('button', { name: 'Settings' }).click();
   const settingsCard = frame.locator('.tabby-settings-dialog .tabby-reload-card');
   await expect(settingsCard).toBeVisible();
   await expect(settingsCard).toContainText('Update ready — reload plugin');
   await expect(settingsCard).toContainText('Board is idle — safe to reload now.');
+  await assertCommandReadableWithoutClipping(settingsCard.locator('.tabby-reload-cmd'));
 });
 
-test('stale binary with active runs clearly warns user of active run count in both Light and Dark modes', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+test('stale binary with active runs keeps single-row header at 1280x720 and warns in Light and Dark modes', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   const now = new Date().toISOString();
   const board = createBoardState({
     reload_recommended: true,
@@ -129,12 +163,13 @@ test('stale binary with active runs clearly warns user of active run count in bo
     }
     await expect(pill).toBeVisible();
     await expect(pill).toContainText('Update ready');
-    await expect(pill).toContainText('2 active runs');
+    await expect(pill).toContainText('2 active');
+    await assertSingleRowHeader(frame);
 
     await pill.click();
     await expect(popover).toBeVisible();
     await expect(popover).toContainText('2 active runs in progress — wait for them to finish before reloading.');
-    await expect(popover.locator('.tabby-reload-cmd')).toHaveText(RELOAD_CMD);
+    await assertCommandReadableWithoutClipping(popover.locator('.tabby-reload-cmd'));
     await pill.click();
     await expect(popover).toHaveCount(0);
   }

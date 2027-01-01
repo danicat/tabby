@@ -171,6 +171,8 @@ export function ReloadHeaderIndicator({
         ? `${activeRunCount} active runs`
         : '';
 
+  const activeChipLabel = activeRunCount > 0 ? `${activeRunCount} active` : '';
+
   const tooltip = activeRunCount > 0
     ? `Update ready — reload plugin (${activeLabel} in progress)`
     : 'Update ready — reload plugin (board is idle)';
@@ -192,7 +194,9 @@ export function ReloadHeaderIndicator({
         />
         <span>Update ready</span>
         {activeRunCount > 0 && (
-          <span class="tabby-reload-runs-chip">{activeLabel}</span>
+          <span class="tabby-reload-runs-chip" aria-label={activeLabel}>
+            {activeChipLabel}
+          </span>
         )}
       </button>
       {open && (
