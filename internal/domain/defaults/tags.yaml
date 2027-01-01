@@ -1,0 +1,62 @@
+- name: blocked
+  color: "#8a2542"
+  background: "#fce9ee"
+  description: >-
+    This card should not be executed until the blocking condition is lifted.
+
+- name: bug
+  color: "#fff5f5"
+  background: "#fa0000"
+  description: >-
+    Reproduce the bug first (prefer a failing automated test when practical),
+    isolate the root cause, and apply the smallest clean fix without unrelated
+    refactors. Verify the reproduction passes and existing checks stay green.
+
+- name: feature
+  color: "#1d4ed8"
+  background: "#dbeafe"
+  description: >-
+    Implement strictly what the acceptance criteria require without scope creep
+    or unrelated refactors. Cover new behavior with automated tests where
+    appropriate and keep existing checks green.
+
+- name: no-code
+  color: "#4c1d95"
+  background: "#ede9fe"
+  skip_git_gates: true
+  description: >-
+    Non-code task (writing, planning, editorial, or operational work). Deliver
+    the requested written artifact, outline, or decision directly in the card
+    notes or target workspace files; do not require code diffs, build checks,
+    or Git commits unless the card explicitly asks for them.
+
+- name: release
+  color: "#065f46"
+  background: "#d1fae5"
+  description: >-
+    Release bundle task targeting the repository's default branch. In Execute:
+    inspect git log since the last tag, confirm the requested patch or minor
+    version bump matches the repository's existing tag convention, update
+    version manifests and CHANGELOG.md if present, post concise plain-English
+    release notes in the card comments, run project and compliance checks, and
+    commit release-prep changes locally without creating a tag or pushing yet.
+    If unrelated uncommitted files exist in the working tree, stop and report
+    blocked instead of committing or discarding them. In QA: audit every item
+    in the release notes against actual commits since the last tag, verify
+    version manifests match the target version, verify no tag was created
+    prematurely, and confirm all checks pass. In Deploy: push the verified
+    commit, create and push the annotated Git tag, confirm CI passes, and
+    create a GitHub Release with the approved notes only if no tag-triggered
+    release workflow already creates one.
+
+- name: spike
+  color: "#6b4d0c"
+  background: "#fcf5d6"
+  description: >-
+    Spikes are exploratory tasks designed to reduce the uncertainty of a given
+    problem space by answering questions, proposing options, and weighing
+    tradeoffs (including mockups or prototypes when helpful). Deliver clear
+    written findings and recommendations; code changes and Git commits are
+    optional unless the acceptance criteria explicitly ask for them. For
+    read-only spikes on Git repositories, use Folder environment mode or also
+    tag no-code so Git diff gates do not block advancement.

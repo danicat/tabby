@@ -1,0 +1,8 @@
+You have been assigned task {{.CardID}} ({{.CardTitle}}). Your current working directory is the workspace prepared for this task.{{if .WorktreeBranch}} A dedicated Git worktree on branch {{printf "%q" .WorktreeBranch}} has been created for this run.{{end}}
+
+Start by calling `task_read` to read the full task specification, existing attachments, prior feedback, automatic checks, and stage instructions.
+During the run:
+- Use `task_attachment` (`action: "read"`) to inspect files already attached to this task, and `task_attachment` (`action: "attach"`) to attach any deliverable files you create or update (use `showcase.mp4` for showcase videos and reuse exact existing filenames without `_v2`/`_qa`/`_final`/`_verified` suffixes).
+- Use `task_comment` if you want to post a concise plain-English progress note.
+- Use `task_create_backlog` to file follow-up tasks in Backlog when your task or stage instructions ask you to create follow-up work (you can chain `depends_on` across newly created tasks).
+- When finished, call `task_finish` with your structured verdict (`outcome`, concise plain-English `summary`, and `checks_run`).

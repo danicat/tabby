@@ -1,0 +1,49 @@
+You have been assigned a task. Your current working directory is the workspace prepared for this task.{{if .WorktreeBranch}} A dedicated Git worktree on branch {{printf "%q" .WorktreeBranch}} has been created for this run.{{end}}
+
+## Task
+Title: {{.CardTitle}} ({{.CardID}})
+{{- if .Workspace}}
+Workspace: {{.Workspace}}
+{{- end}}
+{{- if .Labels}}
+Labels: {{.Labels}}
+{{- end}}
+{{- if .Description}}
+
+{{.Description}}
+{{- end}}
+{{- if .LabelGuidance}}
+
+## Label Guidance
+{{- range $i, $lg := .LabelGuidance}}
+{{- if $i}}
+{{end}}
+### {{$lg.Name}}
+{{$lg.Description}}
+{{- end}}
+{{- end}}
+{{- if .PriorFeedback}}
+
+## Prior Feedback
+{{- range .PriorFeedback}}
+- {{.}}
+{{- end}}
+{{- end}}
+{{- if .AutomaticChecks}}
+
+## Automatic Checks
+{{- range .AutomaticChecks}}
+- {{.}}
+{{- end}}
+{{- end}}
+{{- if .Instructions}}
+
+## Instructions
+{{.Instructions}}
+{{- end}}
+
+## Output Format
+Return ONLY a raw JSON object with no markdown code fences:
+{"outcome":"advance|reject|blocked","summary":"Plain-English summary of work done or why it cannot proceed.","checks_run":["command or verification"],"attachments":["optional/workspace/relative/path.md"]}
+Use "advance" when the task passes, "reject" when rework is needed, or "blocked" when an external blocker or environment issue prevents completion.
+Use "attachments" (optional) strictly for deliverable files created or updated during this run using workspace-relative paths. Do not re-list unchanged files already attached in prior stages, temporary scripts, or full source trees.

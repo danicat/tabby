@@ -3,16 +3,24 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
+	"text/template"
 	"time"
 
 	"github.com/danicat/tabby/internal/domain"
 )
+
+//go:embed prompts/*.tmpl
+var promptTemplateFS embed.FS
+
+var promptTemplates = template.Must(template.ParseFS(promptTemplateFS, "prompts/*.tmpl"))
 
 const defaultGateTimeout = 2 * time.Minute
 
@@ -122,76 +130,56 @@ func resolveStageInstructions(col domain.Column, workflowBody string) string {
 	return strings.TrimSpace(workflowBody)
 }
 
+type workerStartupPromptData struct {
+	CardID         string
+	CardTitle      string
+	WorktreeBranch string
+}
+
+type stagePromptData struct {
+	CardID          string
+	CardTitle       string
+	WorktreeBranch  string
+	Workspace       string
+	Labels          string
+	Description     string
+	LabelGuidance   []labelGuidanceEntry
+	PriorFeedback   []string
+	AutomaticChecks []string
+	Instructions    string
+}
+
+func renderPromptTemplate(name string, data any) string {
+	var buf bytes.Buffer
+	if err := promptTemplates.ExecuteTemplate(&buf, name, data); err != nil {
+		panic(fmt.Sprintf("render embedded prompt template %q: %v", name, err))
+	}
+	return buf.String()
+}
+
 // buildWorkerStartupPrompt creates the concise startup prompt when the runner has
 // native access to the scoped task MCP tools (task_read, task_attachment, task_comment, task_finish).
 func buildWorkerStartupPrompt(card domain.Card, worktreeBranch string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "You have been assigned task %s (%s). Your current working directory is the workspace prepared for this task.", card.ID, card.Title)
-	if br := strings.TrimSpace(worktreeBranch); br != "" {
-		fmt.Fprintf(&b, " A dedicated Git worktree on branch %q has been created for this run.", br)
-	}
-	b.WriteString("\n\n")
-	b.WriteString("Start by calling `task_read` to read the full task specification, existing attachments, prior feedback, automatic checks, and stage instructions.\n")
-	b.WriteString("During the run:\n")
-	b.WriteString("- Use `task_attachment` (`action: \"read\"`) to inspect files already attached to this task, and `task_attachment` (`action: \"attach\"`) to attach any deliverable files you create or update (use `showcase.mp4` for showcase videos and reuse exact existing filenames without `_v2`/`_qa`/`_final`/`_verified` suffixes).\n")
-	b.WriteString("- Use `task_comment` if you want to post a concise plain-English progress note.\n")
-	b.WriteString("- Use `task_create_backlog` to file follow-up tasks in Backlog when your task or stage instructions ask you to create follow-up work (you can chain `depends_on` across newly created tasks).\n")
-	b.WriteString("- When finished, call `task_finish` with your structured verdict (`outcome`, concise plain-English `summary`, and `checks_run`).\n")
-	return b.String()
+	return renderPromptTemplate("worker_startup.tmpl", workerStartupPromptData{
+		CardID:         card.ID,
+		CardTitle:      card.Title,
+		WorktreeBranch: strings.TrimSpace(worktreeBranch),
+	})
 }
 
 func buildStagePrompt(col domain.Column, card domain.Card, workflowBody, worktreeBranch string, tagDefs []domain.TagDef) string {
-	var b strings.Builder
-	b.WriteString("You have been assigned a task. Your current working directory is the workspace prepared for this task.")
-	if br := strings.TrimSpace(worktreeBranch); br != "" {
-		fmt.Fprintf(&b, " A dedicated Git worktree on branch %q has been created for this run.", br)
-	}
-	b.WriteString("\n\n")
-
-	fmt.Fprintf(&b, "## Task\nTitle: %s (%s)\n", card.Title, card.ID)
-	if ws := card.EnvPath(); ws != "" {
-		fmt.Fprintf(&b, "Workspace: %s\n", ws)
-	}
-	if len(card.Tags) > 0 {
-		fmt.Fprintf(&b, "Labels: %s\n", strings.Join(card.Tags, ", "))
-	}
-	if strings.TrimSpace(card.Description) != "" {
-		fmt.Fprintf(&b, "\n%s\n", card.Description)
-	}
-
-	if labelGuidance := collectLabelGuidance(card, tagDefs); len(labelGuidance) > 0 {
-		b.WriteString("\n## Label Guidance\n")
-		for i, lg := range labelGuidance {
-			if i > 0 {
-				b.WriteString("\n")
-			}
-			fmt.Fprintf(&b, "### %s\n%s\n", lg.Name, lg.Description)
-		}
-	}
-
-	if notes := collectPriorFeedback(card); len(notes) > 0 {
-		b.WriteString("\n## Prior Feedback\n")
-		for _, note := range notes {
-			fmt.Fprintf(&b, "- %s\n", note)
-		}
-	}
-
-	if checks := collectAutomaticChecks(col, card, tagDefs); len(checks) > 0 {
-		b.WriteString("\n## Automatic Checks\n")
-		for _, c := range checks {
-			fmt.Fprintf(&b, "- %s\n", c)
-		}
-	}
-
-	if instructions := resolveStageInstructions(col, workflowBody); instructions != "" {
-		fmt.Fprintf(&b, "\n## Instructions\n%s\n", instructions)
-	}
-
-	b.WriteString("\n## Output Format\nReturn ONLY a raw JSON object with no markdown code fences:\n")
-	b.WriteString(`{"outcome":"advance|reject|blocked","summary":"Plain-English summary of work done or why it cannot proceed.","checks_run":["command or verification"],"attachments":["optional/workspace/relative/path.md"]}`)
-	b.WriteString("\nUse \"advance\" when the task passes, \"reject\" when rework is needed, or \"blocked\" when an external blocker or environment issue prevents completion.\n")
-	b.WriteString("Use \"attachments\" (optional) strictly for deliverable files created or updated during this run using workspace-relative paths. Do not re-list unchanged files already attached in prior stages, temporary scripts, or full source trees.\n")
-	return b.String()
+	return renderPromptTemplate("stage_prompt.tmpl", stagePromptData{
+		CardID:          card.ID,
+		CardTitle:       card.Title,
+		WorktreeBranch:  strings.TrimSpace(worktreeBranch),
+		Workspace:       card.EnvPath(),
+		Labels:          strings.Join(card.Tags, ", "),
+		Description:     strings.TrimSpace(card.Description),
+		LabelGuidance:   collectLabelGuidance(card, tagDefs),
+		PriorFeedback:   collectPriorFeedback(card),
+		AutomaticChecks: collectAutomaticChecks(col, card, tagDefs),
+		Instructions:    resolveStageInstructions(col, workflowBody),
+	})
 }
 
 func exitCodeFrom(err error) int {
