@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danicat/mcp-app-kit/mcpui"
+	"github.com/danicat/tabby/internal/a2ui"
 	"github.com/danicat/tabby/internal/backend"
 	"github.com/danicat/tabby/internal/domain"
 	"github.com/danicat/tabby/internal/store"
@@ -36,6 +37,7 @@ type Server struct {
 	appHTMLPath string
 	uploadDir   string
 	binTracker  *binaryTracker
+	catalog     *a2ui.Catalog
 
 	settingsRev                 atomic.Uint64
 	storageChangedAtSettingsRev atomic.Uint64
@@ -46,6 +48,7 @@ type Server struct {
 	inlineReviewMeta   sdkmcp.Meta
 	inlineRetroMeta    sdkmcp.Meta
 	inlineReleasesMeta sdkmcp.Meta
+	inlineCanvasMeta   sdkmcp.Meta
 
 	subMu sync.Mutex
 	subs  map[*sdkmcp.ServerSession]map[string]struct{}
@@ -73,15 +76,21 @@ func New(cfg Config) (*Server, error) {
 		version = "dev"
 	}
 
+	catalog, err := a2ui.LoadCatalog()
+	if err != nil {
+		return nil, fmt.Errorf("load tabby_canvas A2UI catalog: %w", err)
+	}
+
 	s := &Server{
-		repo:        cfg.Repo,
-		storage:     cfg.Storage,
-		backend:     cfg.Backend,
-		orch:        cfg.Orchestrator,
+		repo:               cfg.Repo,
+		storage:            cfg.Storage,
+		backend:            cfg.Backend,
+		orch:               cfg.Orchestrator,
 		appHTML:            cfg.AppHTML,
 		appHTMLPath:        strings.TrimSpace(cfg.AppHTMLPath),
 		uploadDir:          strings.TrimSpace(cfg.UploadDir),
 		binTracker:         newDefaultBinaryTracker(),
+		catalog:            catalog,
 		registeredMiniApps: make(map[string]bool),
 		subs:               make(map[*sdkmcp.ServerSession]map[string]struct{}),
 		uploads:            make(map[string]*stagedUpload),
@@ -207,10 +216,22 @@ func (s *Server) registerUIResource() error {
 	); err != nil {
 		return err
 	}
-	return mcpui.AddUIResourceFunc(
+	if err := mcpui.AddUIResourceFunc(
 		s.srv,
 		ReleasesResourceURI,
 		"Tabby Releases",
+		s.loadAppHTML,
+		mcpui.ResourceMetaOptions{
+			PrefersBorder: new(false),
+			Scrollable:    new(false),
+		},
+	); err != nil {
+		return err
+	}
+	return mcpui.AddUIResourceFunc(
+		s.srv,
+		CanvasResourceURI,
+		"Tabby Canvas",
 		s.loadAppHTML,
 		mcpui.ResourceMetaOptions{
 			PrefersBorder: new(false),
@@ -280,6 +301,14 @@ func (s *Server) registerTools() error {
 		return fmt.Errorf("build tabby_releases metadata: %w", err)
 	}
 	s.inlineReleasesMeta = inlineReleasesMeta
+	inlineCanvasMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
+		ResourceURI: CanvasResourceURI,
+		Visibility:  []string{"model", "app"},
+	})
+	if err != nil {
+		return fmt.Errorf("build tabby_canvas metadata: %w", err)
+	}
+	s.inlineCanvasMeta = inlineCanvasMeta
 	modelAppMeta, err := mcpui.ToolMeta(mcpui.ToolMetaOptions{
 		Visibility: []string{"model", "app"},
 	})
@@ -420,6 +449,13 @@ func (s *Server) addMiniAppToolLocked(id string) {
 			Description: "Render a context-aware inline Release Control Center directly in chat: focused single-project Release Workbench (workspace or card_id), multi-project Release Wave with one tab per project (workspaces or card_ids), or full 3-tab Portfolio Snapshot (In Progress, Pending, Released) when unscoped.",
 			Meta:        s.inlineReleasesMeta,
 		}, s.handleReleases)
+	case domain.MiniAppCanvas:
+		sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
+			Name:        domain.MiniAppCanvas,
+			Title:       "Tabby Canvas",
+			Description: "Render a compact A2UI v1.0 inline surface in chat (<= 800 px) from compact Express syntax (express) or raw A2UI v1.0 wire JSON (messages). Catalog: Column, Row, Card, Grid, Tabs, Divider, Callout, Details, Heading, Text, Badge, List, Table, KeyValue, Progress, CodeBlock, Chart (bar/horizontalBar/line/pie/donut), safe Image/SVG, Video, Audio, TextField, TextArea, Select, Checkbox, Switch, Slider, Button, ActionBar, DecisionCard, CommentBox, and TaskCard. Read tabby://canvas/catalog for the full schema.",
+			Meta:        s.inlineCanvasMeta,
+		}, s.handleCanvas)
 	}
 }
 

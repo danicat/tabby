@@ -198,7 +198,7 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	wantTools := []string{
-		"open_tabby", "tabby_plan", "tabby_review", "tabby_retro", "tabby_releases", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
+		"open_tabby", "tabby_plan", "tabby_review", "tabby_retro", "tabby_releases", "tabby_canvas", "tabby_query", "tabby_card", "tabby_note", "tabby_config",
 		"app_sync", "app_fetch_media", "app_upload_media", "app_save_media", "app_list_dirs",
 	}
 	if len(byName) != len(wantTools) {
@@ -239,6 +239,7 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 	}{
 		{name: "tabby_plan", uri: tabbymcp.PlanResourceURI},
 		{name: "tabby_releases", uri: tabbymcp.ReleasesResourceURI},
+		{name: "tabby_canvas", uri: tabbymcp.CanvasResourceURI},
 	} {
 		meta := byName[tc.name].Meta
 		ui, _ := meta["ui"].(map[string]any)
@@ -290,9 +291,27 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListResources: %v", err)
 	}
-	var foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundReleasesUI, foundBoard bool
+	var foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundReleasesUI, foundCanvasUI, foundCanvasCatalog, foundBoard bool
 	for _, r := range resList.Resources {
 		switch r.URI {
+		case tabbymcp.CanvasResourceURI:
+			foundCanvasUI = true
+			if r.MIMEType != "text/html;profile=mcp-app" {
+				t.Fatalf("Canvas UI resource MIME = %q", r.MIMEType)
+			}
+			rm, _ := r.Meta["ui"].(map[string]any)
+			if rm["prefersBorder"] != false {
+				t.Fatalf("expected canvas prefersBorder=false, got %+v", rm)
+			}
+			canvasAgyMeta, _ := r.Meta[mcpui.AntigravityUIKey].(map[string]any)
+			if canvasAgyMeta["scrollable"] != false {
+				t.Fatalf("expected canvas scrollable=false under %s, got %+v", mcpui.AntigravityUIKey, r.Meta)
+			}
+		case tabbymcp.CanvasCatalogResourceURI:
+			foundCanvasCatalog = true
+			if r.MIMEType != "application/json" {
+				t.Fatalf("Canvas catalog MIME = %q", r.MIMEType)
+			}
 		case tabbymcp.AppResourceURI:
 			foundUI = true
 			if r.MIMEType != "text/html;profile=mcp-app" {
@@ -373,8 +392,8 @@ func TestToolResourceAndPromptSurface(t *testing.T) {
 			foundBoard = true
 		}
 	}
-	if !foundUI || !foundPlanUI || !foundReviewUI || !foundRetroUI || !foundReleasesUI || !foundBoard {
-		t.Fatalf("missing resources: foundUI=%v foundPlanUI=%v foundReviewUI=%v foundRetroUI=%v foundReleasesUI=%v foundBoard=%v", foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundReleasesUI, foundBoard)
+	if !foundUI || !foundPlanUI || !foundReviewUI || !foundRetroUI || !foundReleasesUI || !foundCanvasUI || !foundCanvasCatalog || !foundBoard {
+		t.Fatalf("missing resources: foundUI=%v foundPlanUI=%v foundReviewUI=%v foundRetroUI=%v foundReleasesUI=%v foundCanvasUI=%v foundCanvasCatalog=%v foundBoard=%v", foundUI, foundPlanUI, foundReviewUI, foundRetroUI, foundReleasesUI, foundCanvasUI, foundCanvasCatalog, foundBoard)
 	}
 
 	tplList, err := sess.ListResourceTemplates(t.Context(), nil)

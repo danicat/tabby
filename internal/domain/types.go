@@ -122,6 +122,7 @@ const (
 	MiniAppReview   = "tabby_review"
 	MiniAppRetro    = "tabby_retro"
 	MiniAppReleases = "tabby_releases"
+	MiniAppCanvas   = "tabby_canvas"
 )
 
 // MiniAppDef describes a registered Tabby inline chat mini-app.
@@ -153,6 +154,11 @@ func RegisteredMiniApps() []MiniAppDef {
 			ID:          MiniAppReleases,
 			Label:       "Releases",
 			Description: "Inspect Pending, In Progress, and Released Git snapshots and queue version bumps in chat.",
+		},
+		{
+			ID:          MiniAppCanvas,
+			Label:       "Canvas",
+			Description: "Render flexible A2UI v1.0 inline surfaces with cards, charts, SVG diagrams, disclosures, forms, and decisions in chat.",
 		},
 	}
 }

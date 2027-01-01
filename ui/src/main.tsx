@@ -29,6 +29,7 @@ import { CreateCardModal } from './components/CreateCardModal';
 import { FilterBar } from './components/FilterBar';
 import { FocusView } from './components/FocusView';
 import { Header } from './components/Header';
+import { InlineCanvas } from './components/InlineCanvas';
 import { InlinePlanner } from './components/InlinePlanner';
 import { InlineReview } from './components/InlineReview';
 import { InlineRetro } from './components/InlineRetro';
@@ -183,6 +184,14 @@ function AppRoot(): JSX.Element {
       return (
         <main class="tabby-inline-shell">
           <InlineReleases key={relKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />
+        </main>
+      );
+    }
+    if (tabby.inlinePayload.surface === 'canvas') {
+      const canvasKey = `${tabby.inlinePayload.revision}:${tabby.inlinePayload.canvas.surfaceId}:${tabby.inlinePayload.canvas.updatedAt ?? ''}`;
+      return (
+        <main class="tabby-inline-shell">
+          <InlineCanvas key={canvasKey} client={tabby.clientRef.current} payload={tabby.inlinePayload} />
         </main>
       );
     }

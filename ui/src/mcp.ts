@@ -23,6 +23,7 @@ import type {
   AppSyncPayload,
   ArchiveOutcome,
   Author,
+  CanvasPayload,
   CardEnvironment,
   CardMutationPayload,
   CardSummary,
@@ -178,6 +179,10 @@ export class TabbyClient {
           }
           if (parsed.surface === 'releases' && Array.isArray(parsed.pending)) {
             this.callbacks.onInlinePayload?.(parsed as unknown as ReleasesPayload);
+            return;
+          }
+          if (parsed.surface === 'canvas' && parsed.canvas && typeof parsed.canvas === 'object') {
+            this.callbacks.onInlinePayload?.(parsed as unknown as CanvasPayload);
             return;
           }
           if (parsed.board && Array.isArray(parsed.cards)) {

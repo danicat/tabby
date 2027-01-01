@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import type { CanvasSurface } from './canvas';
+
 export type ColumnMode = 'manual' | 'automatic';
 export type ColumnState = 'play' | 'paused' | 'stopped';
 export type Author = 'human' | 'agent';
@@ -463,7 +465,15 @@ export interface ReleasesPayload {
   revision: number;
 }
 
-export type InlinePayload = PlanPayload | ReviewPayload | RetroPayload | ReleasesPayload;
+export interface CanvasPayload {
+  surface: 'canvas';
+  settings: Settings;
+  tags?: TagDef[];
+  canvas: CanvasSurface;
+  revision: number;
+}
+
+export type InlinePayload = PlanPayload | ReviewPayload | RetroPayload | ReleasesPayload | CanvasPayload;
 export interface AppSyncPayload {
   changed: boolean;
   settings_changed: boolean;

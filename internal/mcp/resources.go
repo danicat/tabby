@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/danicat/tabby/internal/a2ui"
 	"github.com/danicat/tabby/internal/domain"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -18,6 +19,13 @@ func (s *Server) registerResources() {
 		Description: "Board configuration, ordered card summaries, workspaces, workflows, tags, attention queue, and live runs.",
 		MIMEType:    "application/json",
 	}, s.readBoardResource)
+
+	s.srv.AddResource(&sdkmcp.Resource{
+		URI:         CanvasCatalogResourceURI,
+		Name:        "Tabby Canvas Catalog",
+		Description: "Full A2UI v1.0 component schema catalog for tabby_canvas (layout, Details, data, SVG charts, safe media, forms, DecisionCard, and TaskCard).",
+		MIMEType:    "application/json",
+	}, s.readCanvasCatalogResource)
 
 	s.srv.AddResourceTemplate(&sdkmcp.ResourceTemplate{
 		URITemplate: "tabby://cards/{card_id}",
@@ -80,8 +88,20 @@ func jsonResource(uri string, payload any) (*sdkmcp.ReadResourceResult, error) {
 	}, nil
 }
 
+func (s *Server) readCanvasCatalogResource(_ context.Context, req *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
+	return &sdkmcp.ReadResourceResult{
+		Contents: []*sdkmcp.ResourceContents{
+			{
+				URI:      req.Params.URI,
+				MIMEType: "application/json",
+				Text:     string(a2ui.RawCatalogJSON()),
+			},
+		},
+	}, nil
+}
+
 func isValidResourceURI(uri string) bool {
-	if uri == "tabby://board" {
+	if uri == "tabby://board" || uri == CanvasCatalogResourceURI {
 		return true
 	}
 	_, ok := parseCardResourceURI(uri)

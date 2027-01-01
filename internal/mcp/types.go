@@ -6,17 +6,20 @@ import (
 	"context"
 	"time"
 
+	"github.com/danicat/tabby/internal/a2ui"
 	"github.com/danicat/tabby/internal/backend"
 	"github.com/danicat/tabby/internal/domain"
 	"github.com/danicat/tabby/internal/store"
 )
 
 const (
-	AppResourceURI      = "ui://tabby/app.html"
-	PlanResourceURI     = "ui://tabby/plan.html"
-	ReviewResourceURI   = "ui://tabby/review.html"
-	RetroResourceURI    = "ui://tabby/retro.html"
-	ReleasesResourceURI = "ui://tabby/releases.html"
+	AppResourceURI           = "ui://tabby/app.html"
+	PlanResourceURI          = "ui://tabby/plan.html"
+	ReviewResourceURI        = "ui://tabby/review.html"
+	RetroResourceURI         = "ui://tabby/retro.html"
+	ReleasesResourceURI      = "ui://tabby/releases.html"
+	CanvasResourceURI        = "ui://tabby/canvas.html"
+	CanvasCatalogResourceURI = "tabby://canvas/catalog"
 	defaultMediaChunk   = 524288  // 512 KiB
 	maxMediaChunkBytes  = 1048576 // 1 MiB
 	maxUploadChunkBytes = 524288  // 512 KiB
@@ -383,7 +386,7 @@ type ConfigInput struct {
 	Action             string                   `json:"action" jsonschema:"Action to perform: get, update, health, backup_now, restore_backup, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
 	Theme              string                   `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
 	ShowPrompts        *bool                    `json:"show_prompts,omitempty" jsonschema:"Show (true) or hide (false, default) the reusable Prompts drawer tab in Tabby and the Side Pane."`
-	MiniApps                  *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan, tabby_review, and tabby_retro; all default to true)."`
+	MiniApps                  *domain.MiniAppsSettings `json:"mini_apps,omitempty" jsonschema:"Enable or disable Tabby inline chat mini-apps (master enabled toggle and per-app overrides such as tabby_plan, tabby_review, tabby_retro, tabby_releases, and tabby_canvas; all default to true)."`
 	ExcludedReleaseWorkspaces *[]string                `json:"excluded_release_workspaces,omitempty" jsonschema:"Workspace names or paths hidden from the Releases Portfolio Pending list (persisted ignore list). Pass an empty list to unhide all."`
 	EnableGCSStorage   *bool                    `json:"enable_gcs_storage,omitempty" jsonschema:"Enable (true) or disable (false, default) the optional Google Cloud Storage backup and remote board feature."`
 	Storage            *domain.StorageConfig    `json:"storage,omitempty" jsonschema:"Optional storage backend configuration for action update: {mode: local|backup|remote, bucket, prefix, endpoint}."`
@@ -512,4 +515,17 @@ type AppListDirsOutput struct {
 	ParentDir  string     `json:"parent_dir,omitempty"`
 	HomeDir    string     `json:"home_dir"`
 	Dirs       []DirEntry `json:"dirs"`
+}
+
+type CanvasInput struct {
+	Express  string         `json:"express,omitempty" jsonschema:"Compact line-oriented Express syntax compiled into validated A2UI v1.0 wire envelopes (mutually exclusive with messages)."`
+	Messages []a2ui.Message `json:"messages,omitempty" jsonschema:"Ordered A2UI v1.0 raw wire envelopes (createSurface, updateComponents, updateDataModel; mutually exclusive with express)."`
+}
+
+type CanvasOutput struct {
+	Surface  string          `json:"surface"`
+	Settings domain.Settings `json:"settings"`
+	Tags     []domain.TagDef `json:"tags,omitempty"`
+	Canvas   *a2ui.Surface   `json:"canvas"`
+	Revision uint64          `json:"revision"`
 }

@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "test:unit": "node --test test/markdown.test.mjs test/review.test.mjs test/retro.test.mjs test/releases.test.mjs test/gitGates.test.mjs test/sidepane.test.mjs test/attachments.test.mjs",
+    "test:unit": "node --test test/markdown.test.mjs test/review.test.mjs test/retro.test.mjs test/releases.test.mjs test/canvas.test.mjs test/gitGates.test.mjs test/sidepane.test.mjs test/attachments.test.mjs",
     "test:e2e": "playwright test",
     "test": "npm run typecheck && npm run build && npm run test:unit && npm run test:e2e"
   },

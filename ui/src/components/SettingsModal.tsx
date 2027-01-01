@@ -41,6 +41,26 @@ const REGISTERED_MINI_APPS: readonly MiniAppOption[] = [
     label: 'Sprint Planner',
     description: 'Organize Backlog, Ready, and Discuss cards directly in chat.',
   },
+  {
+    id: 'tabby_review',
+    label: 'Review',
+    description: 'Approve, reject with a reason, or discuss pending cards directly in chat.',
+  },
+  {
+    id: 'tabby_retro',
+    label: 'Retrospective',
+    description: 'Review friction signals and apply, discuss, or skip retro proposals directly in chat.',
+  },
+  {
+    id: 'tabby_releases',
+    label: 'Releases',
+    description: 'Inspect Pending, In Progress, and Released Git snapshots and queue version bumps in chat.',
+  },
+  {
+    id: 'tabby_canvas',
+    label: 'Canvas',
+    description: 'Render flexible A2UI v1.0 inline surfaces with cards, charts, SVG diagrams, disclosures, forms, and decisions in chat.',
+  },
 ];
 
 interface SettingsModalProps {

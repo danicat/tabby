@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "catalogId": "https://tabby.danicat.dev/catalog/v1",
+  "a2uiVersion": "1.0",
+  "title": "Tabby Canvas A2UI v1.0 Catalog",
+  "description": "Tabby-native A2UI v1.0 inline component catalog covering layout, disclosure, typography, data displays, SVG charts, safe media, forms, decisions, and TaskCard.",
+  "components": {
+    "Column": {
+      "description": "Vertical stack container referencing child component IDs.",
+      "required": ["id", "component", "children"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Column" },
+        "children": { "type": "array", "minItems": 1 },
+        "gap": { "type": "string", "enum": ["sm", "md", "lg"] },
+        "align": { "type": "string", "enum": ["start", "center", "end", "stretch"] }
+      }
+    },
+    "Row": {
+      "description": "Horizontal container referencing child component IDs.",
+      "required": ["id", "component", "children"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Row" },
+        "children": { "type": "array", "minItems": 1 },
+        "gap": { "type": "string", "enum": ["sm", "md", "lg"] },
+        "wrap": { "type": "boolean" },
+        "align": { "type": "string", "enum": ["start", "center", "end", "stretch"] },
+        "justify": { "type": "string", "enum": ["start", "center", "end", "between"] }
+      }
+    },
+    "Card": {
+      "description": "Framed surface container grouping child components with optional title, subtitle, and badge.",
+      "required": ["id", "component", "children"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Card" },
+        "children": { "type": "array", "minItems": 1 },
+        "title": { "type": ["string", "object"] },
+        "subtitle": { "type": ["string", "object"] },
+        "badge": { "type": ["string", "object"] },
+        "variant": { "type": "string", "enum": ["default", "elevated", "outlined"] }
+      }
+    },
+    "Grid": {
+      "description": "Responsive multi-column CSS grid container referencing child component IDs.",
+      "required": ["id", "component", "children"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Grid" },
+        "children": { "type": "array", "minItems": 1 },
+        "columns": { "type": "number", "minimum": 1, "maximum": 4 },
+        "gap": { "type": "string", "enum": ["sm", "md", "lg"] }
+      }
+    },
+    "Tabs": {
+      "description": "Tabbed panel container switching between named sets of child components.",
+      "required": ["id", "component", "tabs"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Tabs" },
+        "tabs": { "type": "array", "minItems": 1 },
+        "activeTabPath": { "type": "string", "pattern": "^/" }
+      }
+    },
+    "Divider": {
+      "description": "Horizontal visual separator with optional centered label.",
+      "required": ["id", "component"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Divider" },
+        "label": { "type": "string" },
+        "spacing": { "type": "string", "enum": ["sm", "md", "lg"] }
+      }
+    },
+    "Callout": {
+      "description": "Highlighted notice box with explicit severity tone and bound or literal copy.",
+      "required": ["id", "component", "text"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Callout" },
+        "title": { "type": ["string", "object"] },
+        "text": { "type": ["string", "object"] },
+        "tone": { "type": "string", "enum": ["info", "success", "warning", "danger"] }
+      }
+    },
+    "Details": {
+      "description": "Click-to-expand disclosure revealing full notes, bounce logs, or nested child components without clipping.",
+      "required": ["id", "component", "summary"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Details" },
+        "summary": { "type": ["string", "object"] },
+        "text": { "type": ["string", "object"] },
+        "children": { "type": "array", "minItems": 1 },
+        "open": { "type": "boolean" }
+      }
+    },
+    "Heading": {
+      "description": "Semantic section heading (levels 1 to 4) bound to a literal string or JSON Pointer path.",
+      "required": ["id", "component", "text"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Heading" },
+        "text": { "type": ["string", "object"] },
+        "level": { "type": "number", "minimum": 1, "maximum": 4 }
+      }
+    },
+    "Text": {
+      "description": "Plain text block bound to a literal string or JSON Pointer path.",
+      "required": ["id", "component", "text"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Text" },
+        "text": { "type": ["string", "object"] },
+        "variant": { "type": "string", "enum": ["h1", "h2", "h3", "body", "caption"] },
+        "tone": { "type": "string", "enum": ["default", "muted", "success", "warning", "danger"] }
+      }
+    },
+    "Badge": {
+      "description": "Compact status pill bound to a literal string or JSON Pointer path.",
+      "required": ["id", "component", "label"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Badge" },
+        "label": { "type": ["string", "object"] },
+        "tone": { "type": "string", "enum": ["default", "info", "success", "warning", "danger"] }
+      }
+    },
+    "List": {
+      "description": "Ordered or unordered list displaying literal or data-bound items.",
+      "required": ["id", "component"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "List" },
+        "title": { "type": "string" },
+        "items": { "type": "array" },
+        "itemsPath": { "type": "string", "pattern": "^/" },
+        "ordered": { "type": "boolean" },
+        "emptyText": { "type": "string" }
+      }
+    },
+    "Table": {
+      "description": "Structured data table with typed column headers and literal or data-bound rows.",
+      "required": ["id", "component", "columns"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Table" },
+        "title": { "type": "string" },
+        "columns": { "type": "array", "minItems": 1 },
+        "rows": { "type": "array" },
+        "rowsPath": { "type": "string", "pattern": "^/" },
+        "emptyText": { "type": "string" }
+      }
+    },
+    "KeyValue": {
+      "description": "Key-value summary pairs rendered from literal entries or a JSON Pointer path.",
+      "required": ["id", "component"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "KeyValue" },
+        "title": { "type": "string" },
+        "items": { "type": "array" },
+        "itemsPath": { "type": "string", "pattern": "^/" },
+        "layout": { "type": "string", "enum": ["stacked", "inline"] }
+      }
+    },
+    "Progress": {
+      "description": "Accessible progress indicator bound to a numeric value or JSON Pointer path.",
+      "required": ["id", "component"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Progress" },
+        "label": { "type": ["string", "object"] },
+        "value": { "type": ["number", "object"] },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "max": { "type": "number", "minimum": 1 },
+        "showValue": { "type": "boolean" },
+        "tone": { "type": "string", "enum": ["default", "info", "success", "warning", "danger"] }
+      }
+    },
+    "CodeBlock": {
+      "description": "Monospace code snippet with optional language label and copy action.",
+      "required": ["id", "component", "code"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "CodeBlock" },
+        "code": { "type": ["string", "object"] },
+        "language": { "type": "string" },
+        "title": { "type": "string" },
+        "copyable": { "type": "boolean" }
+      }
+    },
+    "Chart": {
+      "description": "Accessible SVG data visualization supporting bar, horizontalBar, line, pie, and donut charts with literal or data-bound series.",
+      "required": ["id", "component", "chartType"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Chart" },
+        "chartType": { "type": "string", "enum": ["bar", "horizontalBar", "line", "pie", "donut"] },
+        "title": { "type": ["string", "object"] },
+        "subtitle": { "type": ["string", "object"] },
+        "data": { "type": "array" },
+        "dataPath": { "type": "string", "pattern": "^/" },
+        "series": { "type": "array" },
+        "xLabel": { "type": "string" },
+        "yLabel": { "type": "string" },
+        "unit": { "type": "string" },
+        "showLegend": { "type": "boolean" },
+        "showValues": { "type": "boolean" },
+        "height": { "type": "number", "minimum": 140, "maximum": 480 },
+        "emptyText": { "type": "string" }
+      }
+    },
+    "Image": {
+      "description": "Standalone image or sanitized SVG diagram with strict safe-URL validation (data:, blob:, or loopback only) and optional caption.",
+      "required": ["id", "component", "src", "alt"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Image" },
+        "src": { "type": ["string", "object"] },
+        "alt": { "type": "string", "minLength": 1 },
+        "caption": { "type": ["string", "object"] },
+        "fit": { "type": "string", "enum": ["contain", "cover"] }
+      }
+    },
+    "Video": {
+      "description": "Standalone video player with strict safe-URL validation and optional poster.",
+      "required": ["id", "component", "src", "alt"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Video" },
+        "src": { "type": ["string", "object"] },
+        "alt": { "type": "string", "minLength": 1 },
+        "poster": { "type": "string" },
+        "title": { "type": "string" },
+        "caption": { "type": "string" }
+      }
+    },
+    "Audio": {
+      "description": "Standalone audio player with strict safe-URL validation and accessible label.",
+      "required": ["id", "component", "src", "alt"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Audio" },
+        "src": { "type": ["string", "object"] },
+        "alt": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "caption": { "type": "string" }
+      }
+    },
+    "TextField": {
+      "description": "Single-line text input bound to a JSON Pointer path.",
+      "required": ["id", "component", "label", "valuePath"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "TextField" },
+        "label": { "type": "string", "minLength": 1 },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "placeholder": { "type": "string" },
+        "inputType": { "type": "string", "enum": ["text", "email", "url", "number", "search"] },
+        "helperText": { "type": "string" },
+        "required": { "type": "boolean" }
+      }
+    },
+    "TextArea": {
+      "description": "Multi-line text input bound to a JSON Pointer path.",
+      "required": ["id", "component", "label", "valuePath"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "TextArea" },
+        "label": { "type": "string", "minLength": 1 },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "placeholder": { "type": "string" },
+        "rows": { "type": "number", "minimum": 2, "maximum": 20 },
+        "helperText": { "type": "string" },
+        "required": { "type": "boolean" }
+      }
+    },
+    "Select": {
+      "description": "Dropdown selector bound to a JSON Pointer path.",
+      "required": ["id", "component", "label", "valuePath", "options"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Select" },
+        "label": { "type": "string", "minLength": 1 },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "options": { "type": "array", "minItems": 1 },
+        "placeholder": { "type": "string" },
+        "helperText": { "type": "string" },
+        "required": { "type": "boolean" }
+      }
+    },
+    "Checkbox": {
+      "description": "Boolean checkbox input bound to a JSON Pointer path.",
+      "required": ["id", "component", "label", "valuePath"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Checkbox" },
+        "label": { "type": "string", "minLength": 1 },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "description": { "type": "string" }
+      }
+    },
+    "Switch": {
+      "description": "Accessible boolean toggle switch bound to a JSON Pointer path.",
+      "required": ["id", "component", "label", "valuePath"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Switch" },
+        "label": { "type": "string", "minLength": 1 },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "description": { "type": "string" }
+      }
+    },
+    "Slider": {
+      "description": "Numeric range slider bound to a JSON Pointer path.",
+      "required": ["id", "component", "label", "valuePath", "min", "max"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Slider" },
+        "label": { "type": "string", "minLength": 1 },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number" },
+        "unit": { "type": "string" }
+      }
+    },
+    "Button": {
+      "description": "Interactive action or form-submit button dispatching structured payloads to Host AI.",
+      "required": ["id", "component", "label", "actionName"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "Button" },
+        "label": { "type": "string", "minLength": 1 },
+        "actionName": { "type": "string", "minLength": 1 },
+        "variant": { "type": "string", "enum": ["primary", "secondary", "danger", "ghost"] },
+        "submit": { "type": "boolean" },
+        "lockOnSend": { "type": "boolean" },
+        "payload": { "type": "object" }
+      }
+    },
+    "ActionBar": {
+      "description": "Horizontal action strip grouping Button components with alignment control.",
+      "required": ["id", "component", "children"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "ActionBar" },
+        "children": { "type": "array", "minItems": 1 },
+        "align": { "type": "string", "enum": ["start", "end", "between"] },
+        "gap": { "type": "string", "enum": ["sm", "md", "lg"] }
+      }
+    },
+    "DecisionCard": {
+      "description": "Compact multi-option choice card displaying summary, pros, and cons trade-offs.",
+      "required": ["id", "component", "title", "selectionPath", "options"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "DecisionCard" },
+        "title": { "type": "string", "minLength": 1 },
+        "prompt": { "type": "string" },
+        "selectionPath": { "type": "string", "pattern": "^/" },
+        "options": { "type": "array", "minItems": 2 }
+      }
+    },
+    "CommentBox": {
+      "description": "Bound feedback textarea with a Send action that emits state and locks the surface read-only.",
+      "required": ["id", "component", "label", "valuePath"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "CommentBox" },
+        "label": { "type": "string", "minLength": 1 },
+        "placeholder": { "type": "string" },
+        "valuePath": { "type": "string", "pattern": "^/" },
+        "submitLabel": { "type": "string", "minLength": 1 },
+        "actionName": { "type": "string", "minLength": 1 },
+        "lockOnSend": { "type": "boolean" }
+      }
+    },
+    "TaskCard": {
+      "description": "Tabby-native task summary card displaying card ID, wrapping title, status/column pill, tags, optional badges, and optional expandable details without 1-line clipping.",
+      "required": ["id", "component", "cardId", "title"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "const": "TaskCard" },
+        "cardId": { "type": ["string", "object"] },
+        "title": { "type": ["string", "object"] },
+        "status": { "type": ["string", "object"] },
+        "statusTone": { "type": "string", "enum": ["default", "info", "success", "warning", "danger"] },
+        "summary": { "type": ["string", "object"] },
+        "workspace": { "type": ["string", "object"] },
+        "tags": { "type": "array" },
+        "badges": { "type": "array" },
+        "detailsSummary": { "type": ["string", "object"] },
+        "details": { "type": ["string", "object"] },
+        "reasons": { "type": "array" },
+        "open": { "type": "boolean" }
+      }
+    }
+  }
+}
