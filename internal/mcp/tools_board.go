@@ -23,25 +23,30 @@ func (s *Server) handleOpenTabby(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	if err != nil {
 		return toolErr[OpenTabbyOutput](err)
 	}
+	reloadRecommended := s.reloadRecommended()
 	out := OpenTabbyOutput{
-		Backend:          s.backend.Name(),
-		Storage:          s.storageStatus(),
-		Settings:         settings,
-		Board:            snap.board,
-		Cards:            snap.cards,
-		Workspaces:       snap.workspaces,
-		Workflows:        snap.workflows,
-		Tags:             snap.tags,
-		Prompts:          snap.prompts,
-		Attention:        snap.attention,
-		LiveRuns:         snap.liveRuns,
-		ArchivedCount:    snap.archivedCount,
-		SelectedCardID:   strings.TrimSpace(in.CardID),
-		Revision:         snap.board.Revision,
-		SettingsRevision: s.settingsRev.Load(),
+		Backend:           s.backend.Name(),
+		Storage:           s.storageStatus(),
+		ReloadRecommended: reloadRecommended,
+		Settings:          settings,
+		Board:             snap.board,
+		Cards:             snap.cards,
+		Workspaces:        snap.workspaces,
+		Workflows:         snap.workflows,
+		Tags:              snap.tags,
+		Prompts:           snap.prompts,
+		Attention:         snap.attention,
+		LiveRuns:          snap.liveRuns,
+		ArchivedCount:     snap.archivedCount,
+		SelectedCardID:    strings.TrimSpace(in.CardID),
+		Revision:          snap.board.Revision,
+		SettingsRevision:  s.settingsRev.Load(),
 	}
 	summary := fmt.Sprintf("Opened Tabby (%s backend): %d card(s), %d workspace(s), %d workflow(s), %d tag(s), %d item(s) need attention.",
 		out.Backend, len(out.Cards), len(out.Workspaces), len(out.Workflows), len(out.Tags), len(out.Attention))
+	if reloadRecommended {
+		summary += " Update ready — reload plugin when idle."
+	}
 	return mcpui.StructuredResult(summary, out)
 }
 
@@ -59,11 +64,12 @@ func (s *Server) handleQuery(ctx context.Context, _ *sdkmcp.CallToolRequest, in 
 		if err != nil {
 			return toolErr[QueryOutput](err)
 		}
+		reloadRecommended := s.reloadRecommended()
 		if in.SinceRevision > 0 && in.SinceRevision == b.Revision {
 			changed := false
 			return mcpui.StructuredResult(
 				fmt.Sprintf("Board unchanged at revision %d.", b.Revision),
-				QueryOutput{Changed: &changed, Revision: b.Revision},
+				QueryOutput{Changed: &changed, Revision: b.Revision, ReloadRecommended: reloadRecommended},
 			)
 		}
 		snap, err := s.loadBoardDetails(ctx, b)
@@ -116,21 +122,26 @@ func (s *Server) handleQuery(ctx context.Context, _ *sdkmcp.CallToolRequest, in 
 		changed := true
 		archCount := snap.archivedCount
 		out := QueryOutput{
-			Changed:       &changed,
-			Revision:      b.Revision,
-			Board:         &b,
-			Cards:         &paged,
-			Workspaces:    &snap.workspaces,
-			Workflows:     &snap.workflows,
-			Tags:          &snap.tags,
-			Prompts:       &snap.prompts,
-			Attention:     &snap.attention,
-			LiveRuns:      &snap.liveRuns,
-			ArchivedCount: &archCount,
-			Total:         &total,
+			Changed:           &changed,
+			Revision:          b.Revision,
+			ReloadRecommended: reloadRecommended,
+			Board:             &b,
+			Cards:             &paged,
+			Workspaces:        &snap.workspaces,
+			Workflows:         &snap.workflows,
+			Tags:              &snap.tags,
+			Prompts:           &snap.prompts,
+			Attention:         &snap.attention,
+			LiveRuns:          &snap.liveRuns,
+			ArchivedCount:     &archCount,
+			Total:             &total,
+		}
+		boardText := formatBoardQueryText(b, snap.cards, paged, total, in.Limit, snap.attention, snap.liveRuns)
+		if reloadRecommended {
+			boardText = "Update ready: rebuilt Tabby binary on disk (reload plugin when idle).\n" + boardText
 		}
 		return mcpui.StructuredResult(
-			formatBoardQueryText(b, snap.cards, paged, total, in.Limit, snap.attention, snap.liveRuns),
+			boardText,
 			out,
 		)
 
@@ -312,18 +323,24 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		}
 		rev := s.settingsRev.Load()
 		storageStatus := s.storageStatus()
+		reloadRecommended := s.reloadRecommended()
+		cfgText := formatConfigGetText(settings, rev, storageStatus, b, workspaces, workflows, tags, prompts)
+		if reloadRecommended {
+			cfgText = "Update ready: rebuilt Tabby binary on disk (reload plugin when idle).\n" + cfgText
+		}
 		return mcpui.StructuredResult(
-			formatConfigGetText(settings, rev, storageStatus, b, workspaces, workflows, tags, prompts),
+			cfgText,
 			ConfigOutput{
-				OK:               true,
-				Storage:          &storageStatus,
-				Settings:         &settings,
-				SettingsRevision: rev,
-				Board:            &b,
-				Workspaces:       &workspaces,
-				Workflows:        &workflows,
-				Tags:             &tags,
-				Prompts:          &prompts,
+				OK:                true,
+				Storage:           &storageStatus,
+				ReloadRecommended: reloadRecommended,
+				Settings:          &settings,
+				SettingsRevision:  rev,
+				Board:             &b,
+				Workspaces:        &workspaces,
+				Workflows:         &workflows,
+				Tags:              &tags,
+				Prompts:           &prompts,
 			},
 		)
 
@@ -903,7 +920,17 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			health.Message = fmt.Sprintf("Backend %s is healthy (%d workspace(s) discovered).", s.backend.Name(), len(workspaces))
 		}
 		storageStatus := s.storageStatus()
-		return mcpui.StructuredResult(health.Message, ConfigOutput{OK: true, Storage: &storageStatus, Health: &health})
+		reloadRecommended := s.reloadRecommended()
+		msg := health.Message
+		if reloadRecommended {
+			msg += " Update ready — reload plugin when idle."
+		}
+		return mcpui.StructuredResult(msg, ConfigOutput{
+			OK:                true,
+			Storage:           &storageStatus,
+			ReloadRecommended: reloadRecommended,
+			Health:            &health,
+		})
 
 	case "gc_blobs":
 		grace := store.DefaultBlobGCGraceWindow

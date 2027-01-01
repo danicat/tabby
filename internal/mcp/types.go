@@ -70,9 +70,10 @@ type OpenTabbyInput struct {
 }
 
 type OpenTabbyOutput struct {
-	Backend          string                       `json:"backend"`
-	Storage          domain.StorageStatus         `json:"storage"`
-	Settings         domain.Settings              `json:"settings"`
+	Backend           string                       `json:"backend"`
+	Storage           domain.StorageStatus         `json:"storage"`
+	ReloadRecommended bool                         `json:"reload_recommended,omitempty"`
+	Settings          domain.Settings              `json:"settings"`
 	Board            domain.Board                 `json:"board"`
 	Cards            []domain.CardSummary         `json:"cards"`
 	Workspaces       []domain.DiscoveredWorkspace `json:"workspaces"`
@@ -310,9 +311,10 @@ type QueryInput struct {
 }
 
 type QueryOutput struct {
-	Changed       *bool                         `json:"changed,omitempty"`
-	Revision      uint64                        `json:"revision,omitempty"`
-	Board         *domain.Board                 `json:"board,omitempty"`
+	Changed           *bool                         `json:"changed,omitempty"`
+	Revision          uint64                        `json:"revision,omitempty"`
+	ReloadRecommended bool                          `json:"reload_recommended,omitempty"`
+	Board             *domain.Board                 `json:"board,omitempty"`
 	Cards         *[]domain.CardSummary         `json:"cards,omitempty"`
 	Workspaces    *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
 	Workflows     *[]domain.Workflow            `json:"workflows,omitempty"`
@@ -414,9 +416,10 @@ type HealthStatus struct {
 }
 
 type ConfigOutput struct {
-	OK               bool                          `json:"ok"`
-	Storage          *domain.StorageStatus         `json:"storage,omitempty"`
-	Settings         *domain.Settings              `json:"settings,omitempty"`
+	OK                bool                          `json:"ok"`
+	Storage           *domain.StorageStatus         `json:"storage,omitempty"`
+	ReloadRecommended bool                          `json:"reload_recommended,omitempty"`
+	Settings          *domain.Settings              `json:"settings,omitempty"`
 	SettingsRevision uint64                        `json:"settings_revision,omitempty"`
 	Board            *domain.Board                 `json:"board,omitempty"`
 	Workspaces       *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`
@@ -436,13 +439,14 @@ type AppSyncInput struct {
 }
 
 type AppSyncOutput struct {
-	Changed          bool                          `json:"changed"`
-	SettingsChanged  bool                          `json:"settings_changed"`
-	Revision         uint64                        `json:"revision"`
-	SettingsRevision uint64                        `json:"settings_revision"`
-	Backend          string                        `json:"backend"`
-	Storage          *domain.StorageStatus         `json:"storage,omitempty"`
-	Settings         *domain.Settings              `json:"settings,omitempty"`
+	Changed           bool                          `json:"changed"`
+	SettingsChanged   bool                          `json:"settings_changed"`
+	Revision          uint64                        `json:"revision"`
+	SettingsRevision  uint64                        `json:"settings_revision"`
+	Backend           string                        `json:"backend"`
+	Storage           *domain.StorageStatus         `json:"storage,omitempty"`
+	ReloadRecommended bool                          `json:"reload_recommended,omitempty"`
+	Settings          *domain.Settings              `json:"settings,omitempty"`
 	Board            *domain.Board                 `json:"board,omitempty"`
 	Cards            *[]domain.CardSummary         `json:"cards,omitempty"`
 	Workspaces       *[]domain.DiscoveredWorkspace `json:"workspaces,omitempty"`

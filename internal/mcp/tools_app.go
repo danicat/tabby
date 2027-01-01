@@ -42,10 +42,11 @@ func (s *Server) handleAppSync(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 
 	storageStatus := s.storageStatus()
 	out := AppSyncOutput{
-		SettingsChanged:  settingsChanged,
-		SettingsRevision: settingsRev,
-		Backend:          s.backend.Name(),
-		Storage:          &storageStatus,
+		SettingsChanged:   settingsChanged,
+		SettingsRevision:  settingsRev,
+		Backend:           s.backend.Name(),
+		Storage:           &storageStatus,
+		ReloadRecommended: s.reloadRecommended(),
 	}
 	if settingsChanged {
 		settings, err := s.repo.GetSettings(ctx)

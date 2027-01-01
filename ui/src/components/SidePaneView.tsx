@@ -77,6 +77,7 @@ interface SidePaneViewProps {
   tags: TagDef[];
   attention: AttentionItem[];
   liveRuns: LiveRun[];
+  reloadRecommended?: boolean;
   selectedCardId: string | null;
   selectedCard: Card | null;
   cardLoading: boolean;
@@ -243,6 +244,7 @@ export function SidePaneView({
   tags,
   attention,
   liveRuns,
+  reloadRecommended = false,
   selectedCardId,
   selectedCard,
   cardLoading,
@@ -901,6 +903,29 @@ export function SidePaneView({
           >
             <IconPlus size={15} />
           </button>
+          {reloadRecommended && (
+            <button
+              type="button"
+              class={`tabby-reload-pill tabby-reload-pill-compact${liveRuns.length > 0 ? ' has-active-runs' : ''}`}
+              aria-label={
+                liveRuns.length > 0
+                  ? `Update ready — reload plugin (${liveRuns.length} active ${liveRuns.length === 1 ? 'run' : 'runs'} in progress)`
+                  : 'Update ready — reload plugin (board is idle)'
+              }
+              data-kit-tooltip={
+                liveRuns.length > 0
+                  ? `Update ready — ${liveRuns.length} active ${liveRuns.length === 1 ? 'run' : 'runs'} in progress. Open Settings for reload command.`
+                  : 'Update ready — open Settings to copy reload command'
+              }
+              onClick={onOpenSettings}
+            >
+              <span
+                class={`tabby-reload-dot${liveRuns.length > 0 ? ' is-busy' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Update</span>
+            </button>
+          )}
           <button
             type="button"
             class="kit-btn kit-btn-ghost kit-btn-icon"

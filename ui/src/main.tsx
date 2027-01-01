@@ -214,6 +214,7 @@ function AppRoot(): JSX.Element {
           tags={tabby.tags}
           attention={tabby.attention}
           liveRuns={tabby.liveRuns}
+          reloadRecommended={tabby.reloadRecommended}
           selectedCardId={tabby.selectedCardId}
           selectedCard={tabby.selectedCard}
           cardLoading={tabby.cardLoading}
@@ -251,11 +252,14 @@ function AppRoot(): JSX.Element {
             showPrompts={Boolean(tabby.settings.show_prompts)}
             enableGCSStorage={Boolean(tabby.settings.enable_gcs_storage)}
             storage={tabby.storage}
+            reloadRecommended={tabby.reloadRecommended}
+            activeRunCount={tabby.liveRuns.length}
             onChangeView={setViewMode}
             onOpenSettings={() => setSettingsOpen(true)}
             onSwitchToSidePane={
               canPairWithChat ? () => setLayoutOverride('sidepane') : undefined
             }
+            onNotify={tabby.notify}
           />
 
           {tabby.board && viewMode !== 'workflows' && viewMode !== 'tags' && viewMode !== 'prompts' && (
@@ -462,6 +466,8 @@ function AppRoot(): JSX.Element {
         open={settingsOpen}
         settings={tabby.settings}
         storage={tabby.storage}
+        reloadRecommended={tabby.reloadRecommended}
+        activeRunCount={tabby.liveRuns.length}
         board={tabby.board}
         workspaces={tabby.workspaces}
         onClose={() => setSettingsOpen(false)}

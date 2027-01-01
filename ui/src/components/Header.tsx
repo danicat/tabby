@@ -27,6 +27,7 @@ import {
   IconWorkflows,
 } from '../icons';
 import type { StorageStatus, ViewMode } from '../types';
+import { ReloadHeaderIndicator } from './ReloadIndicator';
 
 interface HeaderProps {
   viewMode: ViewMode;
@@ -34,9 +35,12 @@ interface HeaderProps {
   showPrompts: boolean;
   enableGCSStorage: boolean;
   storage: StorageStatus;
+  reloadRecommended: boolean;
+  activeRunCount: number;
   onChangeView: (mode: ViewMode) => void;
   onOpenSettings: () => void;
   onSwitchToSidePane?: () => void;
+  onNotify?: (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => void;
 }
 
 function storagePillLabel(storage: StorageStatus): string {
@@ -74,9 +78,12 @@ export function Header({
   showPrompts,
   enableGCSStorage,
   storage,
+  reloadRecommended,
+  activeRunCount,
   onChangeView,
   onOpenSettings,
   onSwitchToSidePane,
+  onNotify,
 }: HeaderProps): JSX.Element {
   return (
     <header class="kit-zone-header tabby-header">
@@ -168,6 +175,11 @@ export function Header({
       </div>
 
       <div class="kit-zone-header-actions tabby-header-end">
+        <ReloadHeaderIndicator
+          reloadRecommended={reloadRecommended}
+          activeRunCount={activeRunCount}
+          onNotify={onNotify}
+        />
         {(enableGCSStorage || storage.mode !== 'local') && (
           <button
             type="button"

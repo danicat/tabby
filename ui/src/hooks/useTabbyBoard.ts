@@ -95,6 +95,7 @@ export function useTabbyBoard({
     mode: 'local',
     sync_state: 'local',
   });
+  const [reloadRecommended, setReloadRecommended] = useState(false);
   const [inlinePayload, setInlinePayload] = useState<InlinePayload | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [cards, setCards] = useState<CardSummary[]>([]);
@@ -145,6 +146,7 @@ export function useTabbyBoard({
       setStorage(payload.storage);
       storageKeyRef.current = storageIdentity(payload.storage);
     }
+    setReloadRecommended(Boolean(payload.reload_recommended));
 
     setBoard(payload.board ?? null);
     setCards(payload.cards ?? []);
@@ -275,6 +277,7 @@ export function useTabbyBoard({
         }
         setStorage(res.storage);
       }
+      setReloadRecommended(Boolean(res.reload_recommended));
       if (res.settings) {
         setSettings(res.settings);
         client.applyTheme(normalizeTheme(res.settings.theme));
@@ -323,6 +326,7 @@ export function useTabbyBoard({
         }
         setStorage(res.storage);
       }
+      setReloadRecommended(Boolean(res.reload_recommended));
       if (res.settings_changed && res.settings) {
         setSettings(res.settings);
         client.applyTheme(normalizeTheme(res.settings.theme));
@@ -1071,6 +1075,7 @@ export function useTabbyBoard({
     syncError,
     settings,
     storage,
+    reloadRecommended,
     inlinePayload,
     board,
     cards,

@@ -35,6 +35,7 @@ type Server struct {
 	appHTML     []byte
 	appHTMLPath string
 	uploadDir   string
+	binTracker  *binaryTracker
 
 	settingsRev                 atomic.Uint64
 	storageChangedAtSettingsRev atomic.Uint64
@@ -77,9 +78,10 @@ func New(cfg Config) (*Server, error) {
 		storage:     cfg.Storage,
 		backend:     cfg.Backend,
 		orch:        cfg.Orchestrator,
-		appHTML:     cfg.AppHTML,
+		appHTML:            cfg.AppHTML,
 		appHTMLPath:        strings.TrimSpace(cfg.AppHTMLPath),
 		uploadDir:          strings.TrimSpace(cfg.UploadDir),
+		binTracker:         newDefaultBinaryTracker(),
 		registeredMiniApps: make(map[string]bool),
 		subs:               make(map[*sdkmcp.ServerSession]map[string]struct{}),
 		uploads:            make(map[string]*stagedUpload),
@@ -122,6 +124,10 @@ func (s *Server) storageStatus() domain.StorageStatus {
 		Mode:      domain.StorageModeLocal,
 		SyncState: "local",
 	}
+}
+
+func (s *Server) reloadRecommended() bool {
+	return s.binTracker.ReloadRecommended()
 }
 
 // Close cleans up any in-flight staged upload temp files.

@@ -404,6 +404,7 @@ export function createBoardState(overrides = {}) {
       prompts: state.prompts,
       attention: state.attention,
       live_runs: state.live_runs,
+      reload_recommended: Boolean(state.reload_recommended),
       revision: state.revision,
       settings_revision: state.settings_revision,
     };
@@ -424,6 +425,7 @@ export function createBoardState(overrides = {}) {
           revision: state.revision,
           settings_revision: state.settings_revision,
           backend: 'local',
+          reload_recommended: Boolean(state.reload_recommended),
           settings: state.settings,
           board: state.board,
           cards: state.cards,

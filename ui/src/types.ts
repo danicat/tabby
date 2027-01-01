@@ -248,6 +248,7 @@ export interface LiveRun {
 export interface OpenTabbyPayload {
   backend: string;
   storage?: StorageStatus;
+  reload_recommended?: boolean;
   settings: Settings;
   board: Board;
   cards: CardSummary[];
@@ -470,6 +471,7 @@ export interface AppSyncPayload {
   settings_revision: number;
   backend: string;
   storage?: StorageStatus;
+  reload_recommended?: boolean;
   settings?: Settings;
   board?: Board;
   cards?: CardSummary[];
@@ -550,6 +552,7 @@ export interface NotePayload {
 export interface ConfigPayload {
   ok: true;
   storage?: StorageStatus;
+  reload_recommended?: boolean;
   settings?: Settings;
   settings_revision?: number;
   board?: Board;

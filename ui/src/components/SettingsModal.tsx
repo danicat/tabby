@@ -17,6 +17,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { IconClose, TabbyLogo } from '../icons';
+import { ReloadNoticeCard } from './ReloadIndicator';
 import type {
   Board,
   DiscoveredWorkspace,
@@ -46,6 +47,8 @@ interface SettingsModalProps {
   open: boolean;
   settings: Settings;
   storage: StorageStatus;
+  reloadRecommended: boolean;
+  activeRunCount: number;
   board: Board | null;
   workspaces: DiscoveredWorkspace[];
   onClose: () => void;
@@ -92,6 +95,8 @@ export function SettingsModal({
   open,
   settings,
   storage,
+  reloadRecommended,
+  activeRunCount,
   board,
   workspaces,
   onClose,
@@ -340,6 +345,9 @@ export function SettingsModal({
         </div>
 
         <div class="kit-settings-body tabby-settings-compact-body">
+          {reloadRecommended && (
+            <ReloadNoticeCard activeRunCount={activeRunCount} onNotify={onNotify} />
+          )}
           <div class="kit-field">
             <span class="kit-label">Theme</span>
             <div
