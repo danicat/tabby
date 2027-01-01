@@ -154,7 +154,7 @@ func renderPromptTemplate(name string, data any) string {
 	if err := promptTemplates.ExecuteTemplate(&buf, name, data); err != nil {
 		panic(fmt.Sprintf("render embedded prompt template %q: %v", name, err))
 	}
-	return buf.String()
+	return strings.ReplaceAll(buf.String(), "\r\n", "\n")
 }
 
 // buildWorkerStartupPrompt creates the concise startup prompt when the runner has

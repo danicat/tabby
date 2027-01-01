@@ -48,7 +48,7 @@ func DefaultWorkflows() []Workflow {
 			if err != nil {
 				panic(fmt.Sprintf("read embedded default workflow %q: %v", spec.file, err))
 			}
-			body := strings.TrimSpace(string(raw))
+			body := strings.TrimSpace(strings.ReplaceAll(string(raw), "\r\n", "\n"))
 			if body == "" {
 				panic(fmt.Sprintf("embedded default workflow %q is empty", spec.file))
 			}
