@@ -45,6 +45,7 @@ type WorkspaceOps interface {
 	ValidateGitRepo(ctx context.Context, repoDir string) (string, error)
 	IsGitRepo(ctx context.Context, dir string) bool
 	HasCommits(ctx context.Context, dir string) bool
+	HasRemote(ctx context.Context, repoDir string) (bool, error)
 	CheckDiff(ctx context.Context, workDir string) (hasDiff bool, diffStat, headSHA string, err error)
 	CheckCleanGit(ctx context.Context, workDir string) (clean bool, statusOut string, err error)
 	AutoMerge(ctx context.Context, repoDir, cardID string) (headSHA, diffStat string, err error)
@@ -1207,17 +1208,33 @@ func (o *Orchestrator) applyAdvance(ctx, runCtx context.Context, board domain.Bo
 		o.escalate(ctx, col, card, leaseRunID, fmt.Sprintf("Stage passed; explicit sign-off required to enter %q: %s", nextCol.Label, summary), facts, media)
 		return
 	}
-	if col.AutoMerge && env.Mode == domain.EnvModeWorktree && !o.cardSkipsGitGates(ctx, card) && o.workspaceReady(env.Path) {
-		if _, err := o.cfg.Workspace.ValidateGitRepo(runCtx, env.Path); err != nil {
-			o.applyReject(ctx, board, col, card, leaseRunID, withWorkerSummary(fmt.Sprintf("Auto-merge failed: %v", err), summary), facts, media)
-			return
+	if env.Mode == domain.EnvModeWorktree && !o.cardSkipsGitGates(ctx, card) && o.workspaceReady(env.Path) {
+		shouldMerge := col.AutoMerge
+		if !shouldMerge && nextCol != nil && nextCol.MarksDone {
+			hasRemote, err := o.cfg.Workspace.HasRemote(runCtx, env.Path)
+			if err != nil {
+				o.applyReject(ctx, board, col, card, leaseRunID, withWorkerSummary(fmt.Sprintf("Auto-merge failed: %v", err), summary), facts, media)
+				return
+			}
+			shouldMerge = !hasRemote
 		}
-		headSHA, diffStat, err := o.cfg.Workspace.AutoMerge(runCtx, env.Path, card.ID)
-		if err != nil {
-			o.applyReject(ctx, board, col, card, leaseRunID, withWorkerSummary(fmt.Sprintf("Auto-merge failed: %v", err), summary), facts, media)
-			return
+		if shouldMerge {
+			if _, err := o.cfg.Workspace.ValidateGitRepo(runCtx, env.Path); err != nil {
+				o.applyReject(ctx, board, col, card, leaseRunID, withWorkerSummary(fmt.Sprintf("Auto-merge failed: %v", err), summary), facts, media)
+				return
+			}
+			headSHA, diffStat, err := o.cfg.Workspace.AutoMerge(runCtx, env.Path, card.ID)
+			if err != nil {
+				o.applyReject(ctx, board, col, card, leaseRunID, withWorkerSummary(fmt.Sprintf("Auto-merge failed: %v", err), summary), facts, media)
+				return
+			}
+			if headSHA != "" {
+				facts.HeadSHA = headSHA
+			}
+			if diffStat != "" {
+				facts.DiffStat = diffStat
+			}
 		}
-		facts.HeadSHA, facts.DiffStat = headSHA, diffStat
 	}
 	if nextCol == nil {
 		_, _ = o.cfg.Repo.ReleaseClaim(ctx, card.ID, leaseRunID)

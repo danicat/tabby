@@ -158,6 +158,19 @@ func (m *WorktreeManager) HasCommits(ctx context.Context, dir string) bool {
 	return err == nil
 }
 
+// HasRemote reports whether the Git repository at repoDir has at least one remote configured.
+func (m *WorktreeManager) HasRemote(ctx context.Context, repoDir string) (bool, error) {
+	top, err := m.ValidateGitRepo(ctx, repoDir)
+	if err != nil {
+		return false, err
+	}
+	out, err := runGit(ctx, top, "remote")
+	if err != nil {
+		return false, fmt.Errorf("check git remotes: %w", err)
+	}
+	return strings.TrimSpace(out) != "", nil
+}
+
 // PrepareWorkspace prepares the execution directory strictly according to the card's
 // declared Environment mode (folder, git, or worktree) with zero silent fallbacks.
 func (m *WorktreeManager) PrepareWorkspace(ctx context.Context, env domain.Environment, cardID string) (workDir, branch string, usedWorktree bool, err error) {

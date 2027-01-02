@@ -4,6 +4,7 @@ package runtime_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1861,4 +1862,574 @@ func TestEscalatedQARetryRoutesToExecuteBeforeRerunningQA(t *testing.T) {
 	if len(postEscalationRuns) != 2 || postEscalationRuns[0] != "execute" || postEscalationRuns[1] != "qa" {
 		t.Fatalf("expected post-escalation run order [execute qa], got %v", postEscalationRuns)
 	}
+}
+
+func TestLocalOnlyWorktreeAutoMergeOnMarksDone(t *testing.T) {
+	t.Run("local_only_merges_on_done_when_auto_merge_false", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		st := newTestStore(t)
+		repo := initGitRepo(t)
+		wt, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+			{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "execute", Label: "Execute", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: false, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: false, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		})
+
+		card1, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "sprint 1 local worktree",
+			Column:      "execute",
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var sawPrematureMerge atomic.Bool
+		fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+			workDir, _, err := wt.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+			if err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			switch spec.ColumnID {
+			case "execute":
+				if spec.CardID == card1.ID {
+					if err := os.WriteFile(filepath.Join(workDir, "sprint1.txt"), []byte("sprint 1\n"), 0o644); err != nil {
+						return backend.RunResult{EnvError: true, Err: err}
+					}
+					runGitTest(t, workDir, "add", "sprint1.txt")
+					runGitTest(t, workDir, "commit", "-m", "add sprint 1")
+				} else {
+					if _, err := os.Stat(filepath.Join(workDir, "sprint1.txt")); err != nil {
+						return backend.RunResult{Verdict: backend.StageVerdict{
+							Outcome: backend.VerdictReject,
+							Summary: fmt.Sprintf("missing sprint1.txt in second worktree: %v", err),
+						}}
+					}
+					if err := os.WriteFile(filepath.Join(workDir, "sprint2.txt"), []byte("sprint 2\n"), 0o644); err != nil {
+						return backend.RunResult{EnvError: true, Err: err}
+					}
+					runGitTest(t, workDir, "add", "sprint2.txt")
+					runGitTest(t, workDir, "commit", "-m", "add sprint 2")
+				}
+			case "deploy":
+				// Advancing into a non-MarksDone column (execute -> deploy) must not auto-merge yet.
+				if spec.CardID == card1.ID {
+					if _, err := os.Stat(filepath.Join(repo, "sprint1.txt")); err == nil {
+						sawPrematureMerge.Store(true)
+					}
+				}
+			}
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Stage passed."}}
+		})
+
+		orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- orch.Run(ctx) }()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card1.ID)
+			return c.Column == "done" && len(orch.LiveRuns()) == 0
+		}, "card1 advances to done")
+
+		if sawPrematureMerge.Load() {
+			t.Fatal("expected execute -> deploy (non-MarksDone) not to merge before Deploy -> Done")
+		}
+		if _, err := os.Stat(filepath.Join(repo, "sprint1.txt")); err != nil {
+			t.Fatalf("expected sprint1.txt merged into primary checkout default branch: %v", err)
+		}
+		if _, err := os.Stat(wt.WorktreePath(card1.ID)); !os.IsNotExist(err) {
+			t.Fatalf("expected worktree %q removed after local-only auto-merge", wt.WorktreePath(card1.ID))
+		}
+		branchRef := exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/tabby/"+card1.ID)
+		if branchRef.Run() == nil {
+			t.Fatalf("expected branch tabby/%s deleted after merge", card1.ID)
+		}
+		c1, _ := st.GetCard(ctx, card1.ID)
+		if c1.FactStrip == nil || len(c1.FactStrip.HeadSHA) < 7 || !strings.Contains(c1.FactStrip.DiffStat, "sprint1.txt") {
+			t.Fatalf("expected merge HeadSHA and DiffStat recorded on card1, got %+v", c1.FactStrip)
+		}
+
+		// Subsequent worktree card must branch from updated main containing sprint1.txt.
+		card2, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "sprint 2 builds on sprint 1",
+			Column:      "execute",
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch.Notify()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card2.ID)
+			return c.Column == "done" && len(orch.LiveRuns()) == 0
+		}, "card2 branches from merged main and advances to done")
+
+		if _, err := os.Stat(filepath.Join(repo, "sprint2.txt")); err != nil {
+			t.Fatalf("expected sprint2.txt merged into primary checkout default branch: %v", err)
+		}
+	})
+
+	t.Run("dirty_primary_checkout_fails_closed_to_reject_to", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		st := newTestStore(t)
+		repo := initGitRepo(t)
+		wt, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+			{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: false, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		})
+
+		card, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "dirty primary checkout",
+			Column:      "deploy",
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+			workDir, _, err := wt.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+			if err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			if err := os.WriteFile(filepath.Join(workDir, "dirty_feat.txt"), []byte("committed\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			runGitTest(t, workDir, "add", "dirty_feat.txt")
+			runGitTest(t, workDir, "commit", "-m", "commit feature")
+			if err := os.WriteFile(filepath.Join(repo, "uncommitted.txt"), []byte("wip\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Verified in worktree."}}
+		})
+
+		orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- orch.Run(ctx) }()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card.ID)
+			return c.Column == "ready" && hasEventContaining(c.Events, "rejected", "Auto-merge failed") && len(orch.LiveRuns()) == 0
+		}, "dirty primary checkout rejects back to ready")
+
+		c, _ := st.GetCard(ctx, card.ID)
+		if !hasEventContaining(c.Events, "rejected", "uncommitted changes") {
+			t.Fatalf("expected uncommitted changes error in rejection event, events=%+v", c.Events)
+		}
+		if _, err := os.Stat(filepath.Join(repo, "dirty_feat.txt")); !os.IsNotExist(err) {
+			t.Fatal("expected dirty_feat.txt not merged into dirty primary checkout")
+		}
+		if _, err := os.Stat(filepath.Join(repo, "uncommitted.txt")); err != nil {
+			t.Fatalf("expected uncommitted.txt preserved in primary checkout: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(wt.WorktreePath(card.ID), "dirty_feat.txt")); err != nil {
+			t.Fatalf("expected worktree and committed changes preserved on reject: %v", err)
+		}
+	})
+
+	t.Run("merge_conflict_fails_closed_to_reject_to", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		st := newTestStore(t)
+		repo := initGitRepo(t)
+		wt, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+			{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: false, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		})
+
+		card, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "conflicting local branch",
+			Column:      "deploy",
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+			workDir, _, err := wt.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+			if err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			if err := os.WriteFile(filepath.Join(workDir, "base.txt"), []byte("branch version\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			runGitTest(t, workDir, "add", "base.txt")
+			runGitTest(t, workDir, "commit", "-m", "branch edit")
+
+			if err := os.WriteFile(filepath.Join(repo, "base.txt"), []byte("main version\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			runGitTest(t, repo, "add", "base.txt")
+			runGitTest(t, repo, "commit", "-m", "conflicting main edit")
+
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Verified in worktree."}}
+		})
+
+		orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- orch.Run(ctx) }()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card.ID)
+			return c.Column == "ready" && hasEventContaining(c.Events, "rejected", "Auto-merge failed") && len(orch.LiveRuns()) == 0
+		}, "merge conflict rejects back to ready")
+
+		c, _ := st.GetCard(ctx, card.ID)
+		if !hasEventContaining(c.Events, "rejected", "aborted cleanly") {
+			t.Fatalf("expected merge abort error in rejection event, events=%+v", c.Events)
+		}
+		clean, statusOut, err := wt.CheckCleanGit(ctx, repo)
+		if err != nil || !clean {
+			t.Fatalf("expected primary repo clean after merge abort, got clean=%v out=%q err=%v", clean, statusOut, err)
+		}
+		gotBase, err := os.ReadFile(filepath.Join(repo, "base.txt"))
+		if err != nil || string(gotBase) != "main version\n" {
+			t.Fatalf("expected primary base.txt unchanged, got %q err=%v", string(gotBase), err)
+		}
+		if _, err := os.Stat(wt.WorktreePath(card.ID)); err != nil {
+			t.Fatalf("expected worktree preserved after conflict reject: %v", err)
+		}
+	})
+
+	t.Run("has_remote_error_fails_closed_to_reject_to", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		st := newTestStore(t)
+		repo := initGitRepo(t)
+		baseWT, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wt := &failingHasRemoteWorkspace{
+			WorkspaceOps: baseWT,
+			hasRemoteErr: errors.New("git remote check failed"),
+		}
+
+		saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+			{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: false, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		})
+
+		card, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "has remote error",
+			Column:      "deploy",
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+			workDir, _, err := baseWT.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+			if err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			if err := os.WriteFile(filepath.Join(workDir, "work.txt"), []byte("work\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			runGitTest(t, workDir, "add", "work.txt")
+			runGitTest(t, workDir, "commit", "-m", "add work")
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Done."}}
+		})
+
+		orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- orch.Run(ctx) }()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card.ID)
+			return c.Column == "ready" && hasEventContaining(c.Events, "rejected", "git remote check failed") && len(orch.LiveRuns()) == 0
+		}, "HasRemote failure rejects back to ready")
+
+		if _, err := os.Stat(baseWT.WorktreePath(card.ID)); err != nil {
+			t.Fatalf("expected worktree preserved when HasRemote fails: %v", err)
+		}
+	})
+
+	t.Run("remote_configured_keeps_auto_merge_false_behavior", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		st := newTestStore(t)
+		repo := initGitRepo(t)
+		bare := t.TempDir()
+		runGitTest(t, bare, "init", "--bare")
+		runGitTest(t, repo, "remote", "add", "origin", bare)
+
+		baseHeadOut, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git rev-parse HEAD: %v (%s)", err, baseHeadOut)
+		}
+		baseHead := strings.TrimSpace(string(baseHeadOut))
+
+		wt, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+			{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: false, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		})
+
+		card, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "remote repo auto_merge false",
+			Column:      "deploy",
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+			workDir, _, err := wt.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+			if err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			if err := os.WriteFile(filepath.Join(workDir, "remote_feat.txt"), []byte("remote\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			runGitTest(t, workDir, "add", "remote_feat.txt")
+			runGitTest(t, workDir, "commit", "-m", "remote commit")
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Pushed to remote."}}
+		})
+
+		orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- orch.Run(ctx) }()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card.ID)
+			return c.Column == "done" && len(orch.LiveRuns()) == 0
+		}, "remote-backed card advances to done without auto-merge")
+
+		afterHeadOut, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git rev-parse HEAD after: %v (%s)", err, afterHeadOut)
+		}
+		if strings.TrimSpace(string(afterHeadOut)) != baseHead {
+			t.Fatalf("expected primary HEAD unchanged (%s) when remote exists and AutoMerge=false, got %s", baseHead, strings.TrimSpace(string(afterHeadOut)))
+		}
+		if _, err := os.Stat(filepath.Join(repo, "remote_feat.txt")); !os.IsNotExist(err) {
+			t.Fatal("expected remote_feat.txt not auto-merged when remote exists and AutoMerge=false")
+		}
+		if _, err := os.Stat(wt.WorktreePath(card.ID)); !os.IsNotExist(err) {
+			t.Fatalf("expected worktree cleaned up after advancing to MarksDone")
+		}
+	})
+
+	t.Run("remote_configured_with_auto_merge_true_still_merges", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		st := newTestStore(t)
+		repo := initGitRepo(t)
+		bare := t.TempDir()
+		runGitTest(t, bare, "init", "--bare")
+		runGitTest(t, repo, "remote", "add", "origin", bare)
+
+		wt, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+			{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: true, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		})
+
+		card, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "remote repo auto_merge true",
+			Column:      "deploy",
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+			workDir, _, err := wt.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+			if err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			if err := os.WriteFile(filepath.Join(workDir, "explicit_merge.txt"), []byte("merged\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			runGitTest(t, workDir, "add", "explicit_merge.txt")
+			runGitTest(t, workDir, "commit", "-m", "explicit merge commit")
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Shipped."}}
+		})
+
+		orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- orch.Run(ctx) }()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card.ID)
+			return c.Column == "done" && len(orch.LiveRuns()) == 0
+		}, "remote-backed card with AutoMerge=true merges and advances to done")
+
+		if _, err := os.Stat(filepath.Join(repo, "explicit_merge.txt")); err != nil {
+			t.Fatalf("expected explicit_merge.txt merged when AutoMerge=true: %v", err)
+		}
+	})
+
+	t.Run("skip_git_gates_skips_local_only_auto_merge", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		st := newTestStore(t)
+		repo := initGitRepo(t)
+		baseHeadOut, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git rev-parse HEAD: %v (%s)", err, baseHeadOut)
+		}
+		baseHead := strings.TrimSpace(string(baseHeadOut))
+
+		if _, err := st.SaveTag(ctx, domain.TagDef{
+			Name:         "research",
+			Description:  "Research only; skip Git gates.",
+			SkipGitGates: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		wt, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		saveColumns(t, ctx, st, []string{filepath.Dir(repo)}, []domain.Column{
+			{ID: "ready", Label: "Ready", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay},
+			{ID: "deploy", Label: "Deploy", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, AutoMerge: false, MaxRetries: 5, RejectTo: "ready"},
+			{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+		})
+
+		card, err := st.CreateCard(ctx, domain.CreateCard{
+			Title:       "local research card",
+			Column:      "deploy",
+			Tags:        []string{"research"},
+			Environment: &domain.Environment{Path: repo, Mode: domain.EnvModeWorktree},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+			workDir, _, err := wt.EnsureWorktree(runCtx, spec.Environment.Path, spec.CardID)
+			if err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			if err := os.WriteFile(filepath.Join(workDir, "notes.txt"), []byte("notes\n"), 0o644); err != nil {
+				return backend.RunResult{EnvError: true, Err: err}
+			}
+			runGitTest(t, workDir, "add", "notes.txt")
+			runGitTest(t, workDir, "commit", "-m", "add notes")
+			return backend.RunResult{Verdict: backend.StageVerdict{Outcome: backend.VerdictAdvance, Summary: "Research complete."}}
+		})
+
+		orch, err := runtime.New(runtime.Config{Repo: st, Backend: fb, Workspace: wt, TickInterval: 25 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- orch.Run(ctx) }()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		waitFor(t, 5*time.Second, func() bool {
+			c, _ := st.GetCard(ctx, card.ID)
+			return c.Column == "done" && len(orch.LiveRuns()) == 0
+		}, "skip_git_gates card advances to done without local-only auto-merge")
+
+		afterHeadOut, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git rev-parse HEAD after: %v (%s)", err, afterHeadOut)
+		}
+		if strings.TrimSpace(string(afterHeadOut)) != baseHead {
+			t.Fatalf("expected primary HEAD unchanged (%s) for skip_git_gates tag, got %s", baseHead, strings.TrimSpace(string(afterHeadOut)))
+		}
+	})
+}
+
+type failingHasRemoteWorkspace struct {
+	runtime.WorkspaceOps
+	hasRemoteErr error
+}
+
+func (f *failingHasRemoteWorkspace) HasRemote(context.Context, string) (bool, error) {
+	return false, f.hasRemoteErr
 }

@@ -727,3 +727,123 @@ func TestPrepareWorkspaceModesAndMissingGit(t *testing.T) {
 		t.Fatalf("expected folder mode to succeed without git on PATH, got %v", err)
 	}
 }
+
+func TestWorktreeHasRemoteAndAutoMergeFailClosed(t *testing.T) {
+	ctx := context.Background()
+	wt, err := localbe.NewWorktreeManager(filepath.Join(t.TempDir(), "wt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tabby Test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Tabby Test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+
+	repo := initTestGitRepo(t)
+	wtDir, _, err := wt.EnsureWorktree(ctx, repo, "T-0200")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Local-only repository and its worktree report no remote.
+	if has, err := wt.HasRemote(ctx, repo); err != nil || has {
+		t.Fatalf("HasRemote(local-only repo) = (%v, %v), want (false, nil)", has, err)
+	}
+	if has, err := wt.HasRemote(ctx, wtDir); err != nil || has {
+		t.Fatalf("HasRemote(local-only worktree) = (%v, %v), want (false, nil)", has, err)
+	}
+
+	// Adding a remote switches HasRemote to true for both primary repo and worktree.
+	bare := t.TempDir()
+	runGit(bare, "init", "--bare")
+	runGit(repo, "remote", "add", "origin", bare)
+
+	if has, err := wt.HasRemote(ctx, repo); err != nil || !has {
+		t.Fatalf("HasRemote(with origin) = (%v, %v), want (true, nil)", has, err)
+	}
+	if has, err := wt.HasRemote(ctx, wtDir); err != nil || !has {
+		t.Fatalf("HasRemote(worktree with origin) = (%v, %v), want (true, nil)", has, err)
+	}
+
+	// Removing the remote returns to false.
+	runGit(repo, "remote", "remove", "origin")
+	if has, err := wt.HasRemote(ctx, repo); err != nil || has {
+		t.Fatalf("HasRemote(after remove) = (%v, %v), want (false, nil)", has, err)
+	}
+
+	// Fail closed on invalid paths, non-git directories, and canceled contexts.
+	if has, err := wt.HasRemote(ctx, ""); err == nil || has {
+		t.Fatalf("HasRemote(empty) = (%v, %v), want (false, error)", has, err)
+	}
+	if has, err := wt.HasRemote(ctx, filepath.Join(t.TempDir(), "does-not-exist")); err == nil || has {
+		t.Fatalf("HasRemote(missing) = (%v, %v), want (false, error)", has, err)
+	}
+	if has, err := wt.HasRemote(ctx, t.TempDir()); err == nil || has {
+		t.Fatalf("HasRemote(non-git) = (%v, %v), want (false, error)", has, err)
+	}
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if has, err := wt.HasRemote(canceledCtx, repo); err == nil || has {
+		t.Fatalf("HasRemote(canceled) = (%v, %v), want (false, error)", has, err)
+	}
+
+	// Dirty primary checkout fails AutoMerge without losing uncommitted work or deleting worktree.
+	if err := os.WriteFile(filepath.Join(wtDir, "branch.txt"), []byte("from branch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(wtDir, "add", "branch.txt")
+	runGit(wtDir, "commit", "-m", "branch commit")
+
+	dirtyFile := filepath.Join(repo, "wip.txt")
+	if err := os.WriteFile(dirtyFile, []byte("uncommitted\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := wt.AutoMerge(ctx, repo, "T-0200"); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("expected dirty primary checkout error from AutoMerge, got %v", err)
+	}
+	if _, err := os.Stat(wtDir); err != nil {
+		t.Fatalf("expected worktree preserved after dirty AutoMerge failure: %v", err)
+	}
+	if err := os.Remove(dirtyFile); err != nil {
+		t.Fatal(err)
+	}
+
+	// Merge conflict fails AutoMerge, aborts cleanly, and preserves worktree.
+	if err := os.WriteFile(filepath.Join(wtDir, "README.md"), []byte("worktree side\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(wtDir, "add", "README.md")
+	runGit(wtDir, "commit", "-m", "worktree edit")
+
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("main side\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(repo, "add", "README.md")
+	runGit(repo, "commit", "-m", "main edit")
+
+	if _, _, err := wt.AutoMerge(ctx, repo, "T-0200"); err == nil || !strings.Contains(err.Error(), "aborted cleanly") {
+		t.Fatalf("expected aborted merge conflict error from AutoMerge, got %v", err)
+	}
+	clean, statusOut, err := wt.CheckCleanGit(ctx, repo)
+	if err != nil || !clean {
+		t.Fatalf("expected clean primary checkout after conflict abort, got clean=%v out=%q err=%v", clean, statusOut, err)
+	}
+	if _, err := os.Stat(wtDir); err != nil {
+		t.Fatalf("expected worktree preserved after conflict AutoMerge failure: %v", err)
+	}
+
+	// Missing git on PATH fails HasRemote closed with explicit error.
+	t.Setenv("PATH", t.TempDir())
+	if has, err := wt.HasRemote(ctx, repo); err == nil || has || !strings.Contains(err.Error(), "git CLI not found on PATH") {
+		t.Fatalf("HasRemote(missing git) = (%v, %v), want explicit missing-git error", has, err)
+	}
+}

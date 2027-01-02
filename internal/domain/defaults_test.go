@@ -68,6 +68,11 @@ func TestDefaultWorkflowsEmbeddedCompletenessAndRetroSync(t *testing.T) {
 			"all checks pass",
 			"zero user-visible surface",
 		},
+		"deploy": {
+			"tabby/<card>",
+			"primary local checkout's default branch",
+			"contains the commit",
+		},
 	}
 	for name, snippets := range checks {
 		body := byName[name].Body
