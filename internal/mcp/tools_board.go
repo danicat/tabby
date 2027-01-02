@@ -321,6 +321,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		if err != nil {
 			return toolErr[ConfigOutput](err)
 		}
+		b = withExplicitBoardLock(b)
 		rev := s.settingsRev.Load()
 		storageStatus := s.storageStatus()
 		reloadRecommended := s.reloadRecommended()
@@ -374,10 +375,13 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 
 		wantStorage := targetStorage != nil
 		wantSettings := strings.TrimSpace(in.Theme) != "" || in.ShowPrompts != nil || in.EnableGCSStorage != nil || in.MiniApps != nil || in.ExcludedReleaseWorkspaces != nil
-		wantBoard := in.DefaultModel != nil || in.WorkspaceRoots != nil || in.Locked != nil || len(in.Columns) > 0
+		wantBoard := in.DefaultModel != nil || in.WorkspaceRoots != nil || in.Locked != nil || len(in.Columns) > 0 || in.ColumnPatch != nil
 
 		if wantStorage && wantBoard {
-			return mcpui.ErrorResult("Cannot modify board fields (default_model, workspace_roots, locked, or columns) in the same call as switching storage; switch storage first."), ConfigOutput{}, nil
+			return mcpui.ErrorResult("Cannot modify board fields (default_model, workspace_roots, locked, columns, or column_patch) in the same call as switching storage; switch storage first."), ConfigOutput{}, nil
+		}
+		if len(in.Columns) > 0 && in.ColumnPatch != nil {
+			return mcpui.ErrorResult("Cannot pass both columns and column_patch in the same update call; use columns to replace all columns or column_patch to patch one existing column."), ConfigOutput{}, nil
 		}
 
 		// Validate settings inputs before mutating storage so an invalid setting
@@ -476,6 +480,12 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 					return mcpui.ErrorResult("Board layout is locked. Unlock the board (locked: false) before creating, deleting, or reordering columns."), ConfigOutput{}, nil
 				}
 				b.Columns = in.Columns
+			} else if in.ColumnPatch != nil {
+				nextCols, err := applyColumnPatch(b.Columns, in.ColumnPatch)
+				if err != nil {
+					return mcpui.ErrorResult("Invalid column_patch: %v.", err), ConfigOutput{}, nil
+				}
+				b.Columns = nextCols
 			}
 			savedBoard, err := s.repo.SaveBoard(ctx, b)
 			if err != nil {
@@ -483,6 +493,7 @@ func (s *Server) handleConfig(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 			}
 			b = savedBoard
 		}
+		b = withExplicitBoardLock(b)
 
 		settingsRev := s.settingsRev.Load()
 		if wantSettings {
@@ -969,4 +980,101 @@ func columnsTopologyChanged(prev, next []domain.Column) bool {
 		}
 	}
 	return false
+}
+
+func withExplicitBoardLock(b domain.Board) domain.Board {
+	if b.Locked == nil {
+		locked := b.IsLocked()
+		b.Locked = &locked
+	}
+	return b
+}
+
+func applyColumnPatch(cols []domain.Column, patch *ColumnPatch) ([]domain.Column, error) {
+	if patch == nil {
+		return cols, nil
+	}
+	id := strings.TrimSpace(patch.ID)
+	if id == "" {
+		return nil, fmt.Errorf("column_patch.id is required")
+	}
+	idx := -1
+	for i := range cols {
+		if cols[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil, fmt.Errorf("unknown column ID %q in column_patch", id)
+	}
+	next := append([]domain.Column(nil), cols...)
+	col := next[idx]
+	if len(col.Gates) > 0 {
+		col.Gates = append([]domain.GateCmd(nil), col.Gates...)
+	}
+	if patch.Label != nil {
+		col.Label = *patch.Label
+	}
+	if patch.Mode != nil {
+		col.Mode = domain.ColumnMode(strings.TrimSpace(string(*patch.Mode)))
+	}
+	if patch.State != nil {
+		st := domain.ColumnState(strings.TrimSpace(string(*patch.State)))
+		if st == "" {
+			return nil, fmt.Errorf("column %q state cannot be empty; use play, paused, or stopped", col.ID)
+		}
+		col.State = st
+	}
+	if patch.MarksDone != nil {
+		col.MarksDone = *patch.MarksDone
+	}
+	if patch.RequiresApproval != nil {
+		col.RequiresApproval = *patch.RequiresApproval
+	}
+	if patch.Workflow != nil {
+		col.Workflow = strings.TrimSpace(*patch.Workflow)
+	}
+	if patch.Prompt != nil {
+		col.Prompt = *patch.Prompt
+	}
+	if patch.Model != nil {
+		col.Model = strings.TrimSpace(*patch.Model)
+	}
+	if patch.RequireDiff != nil {
+		col.RequireDiff = *patch.RequireDiff
+	}
+	if patch.RequireCleanGit != nil {
+		col.RequireCleanGit = *patch.RequireCleanGit
+	}
+	if patch.AutoMerge != nil {
+		col.AutoMerge = *patch.AutoMerge
+	}
+	if patch.Gates != nil {
+		if len(*patch.Gates) == 0 {
+			col.Gates = nil
+		} else {
+			col.Gates = append([]domain.GateCmd(nil), (*patch.Gates)...)
+		}
+	}
+	if patch.MaxRetries != nil {
+		col.MaxRetries = *patch.MaxRetries
+	}
+	if patch.MaxParallel != nil {
+		col.MaxParallel = *patch.MaxParallel
+	}
+	if patch.IdleTimeoutSec != nil {
+		col.IdleTimeoutSec = *patch.IdleTimeoutSec
+	}
+	if patch.HardTimeoutSec != nil {
+		col.HardTimeoutSec = *patch.HardTimeoutSec
+	}
+	if patch.RejectTo != nil {
+		col.RejectTo = strings.TrimSpace(*patch.RejectTo)
+	}
+	next[idx] = col
+	if err := domain.ValidateColumns(next); err != nil {
+		return nil, err
+	}
+	return next, nil
 }

@@ -382,6 +382,28 @@ type NoteOutput struct {
 	Event    domain.Event `json:"event"`
 }
 
+// ColumnPatch updates a subset of fields on one existing column without overwriting omitted fields.
+type ColumnPatch struct {
+	ID               string              `json:"id" jsonschema:"Existing column ID to update (required). Only supplied fields are changed; omitted fields are preserved."`
+	Label            *string             `json:"label,omitempty" jsonschema:"Optional new display label for the column."`
+	Mode             *domain.ColumnMode  `json:"mode,omitempty" jsonschema:"Optional new column mode: manual or automatic."`
+	State            *domain.ColumnState `json:"state,omitempty" jsonschema:"Optional new column state: play, paused, or stopped."`
+	MarksDone        *bool               `json:"marks_done,omitempty" jsonschema:"Optional toggle marking this column as a completed stage."`
+	RequiresApproval *bool               `json:"requires_approval,omitempty" jsonschema:"Optional toggle requiring explicit human approval for AI moves into this column."`
+	Workflow         *string             `json:"workflow,omitempty" jsonschema:"Optional workflow slug to attach (pass empty string to detach)."`
+	Prompt           *string             `json:"prompt,omitempty" jsonschema:"Optional inline column prompt override (pass empty string to clear)."`
+	Model            *string             `json:"model,omitempty" jsonschema:"Optional model override for automatic runs (pass empty string to inherit default_model)."`
+	RequireDiff      *bool               `json:"require_diff,omitempty" jsonschema:"Optional toggle requiring Git diff before advancing."`
+	RequireCleanGit  *bool               `json:"require_clean_git,omitempty" jsonschema:"Optional toggle requiring clean git status before advancing."`
+	AutoMerge        *bool               `json:"auto_merge,omitempty" jsonschema:"Optional toggle enabling automatic merge on advance."`
+	Gates            *[]domain.GateCmd   `json:"gates,omitempty" jsonschema:"Optional replacement list of deterministic command gates (pass empty array [] to clear)."`
+	MaxRetries       *int                `json:"max_retries,omitempty" jsonschema:"Optional maximum automatic retry bounces before escalation."`
+	MaxParallel      *int                `json:"max_parallel,omitempty" jsonschema:"Optional maximum concurrent automatic runs (degree of parallelism; 0 defaults to 1)."`
+	IdleTimeoutSec   *int                `json:"idle_timeout_sec,omitempty" jsonschema:"Optional idle timeout in seconds for automatic runs (0 uses default)."`
+	HardTimeoutSec   *int                `json:"hard_timeout_sec,omitempty" jsonschema:"Optional hard run timeout in seconds for automatic runs (0 uses default)."`
+	RejectTo         *string             `json:"reject_to,omitempty" jsonschema:"Optional target column ID when rejecting a card (pass empty string to clear)."`
+}
+
 type ConfigInput struct {
 	Action             string                   `json:"action" jsonschema:"Action to perform: get, update, health, backup_now, restore_backup, gc_blobs, create_column, reorder_columns, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, or delete_prompt."`
 	Theme              string                   `json:"theme,omitempty" jsonschema:"UI theme preference for action update: system, light, or dark."`
@@ -394,7 +416,8 @@ type ConfigInput struct {
 	DefaultModel       *string         `json:"default_model,omitempty" jsonschema:"Default model identifier for automatic columns when action is update (pass empty string to clear)."`
 	WorkspaceRoots     *[]string       `json:"workspace_roots,omitempty" jsonschema:"List of local directory paths scanned for git workspaces when action is update."`
 	Locked             *bool           `json:"locked,omitempty" jsonschema:"Lock (true) or unlock (false) board layout reconfiguration (creating, deleting, or reordering columns) when action is update."`
-	Columns            []domain.Column `json:"columns,omitempty" jsonschema:"Full ordered column definitions replacing the board columns when action is update."`
+	Columns            []domain.Column `json:"columns,omitempty" jsonschema:"Full ordered column definitions replacing the board columns when action is update. Include every persisted column field returned by action get (id, label, mode, state, marks_done, requires_approval, workflow, prompt, model, require_diff, require_clean_git, auto_merge, gates, max_retries, max_parallel, idle_timeout_sec, hard_timeout_sec, reject_to), or use column_patch for lossless single-column edits."`
+	ColumnPatch        *ColumnPatch    `json:"column_patch,omitempty" jsonschema:"Partial update for one existing column by id when action is update; only supplied fields change while omitted fields and all other columns are preserved losslessly. Cannot be combined with columns."`
 	Column             *domain.Column  `json:"column,omitempty" jsonschema:"New column definition to insert when action is create_column."`
 	ColumnPosition     *int            `json:"column_position,omitempty" jsonschema:"Optional zero-based insert index for create_column (appends to end when omitted or past the last column)."`
 	ColumnIDs          []string        `json:"column_ids,omitempty" jsonschema:"Full ordered list of existing column IDs when action is reorder_columns."`

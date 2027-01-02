@@ -345,6 +345,9 @@ func formatConfigGetText(
 	fmt.Fprintf(&sb, "Google Cloud Storage enabled: %t\n", settings.EnableGCSStorage)
 	if storage.Mode == domain.StorageModeBackup || storage.Mode == domain.StorageModeRemote {
 		fmt.Fprintf(&sb, "Storage: %s (gs://%s/%s, status: %s)\n", storage.Mode, storage.Bucket, storage.Prefix, dashIfEmpty(storage.SyncState))
+		if storage.Endpoint != "" {
+			fmt.Fprintf(&sb, "Storage endpoint: %s\n", storage.Endpoint)
+		}
 		if storage.LastSyncedAt != nil {
 			fmt.Fprintf(&sb, "Last synced: %s\n", formatTime(*storage.LastSyncedAt))
 		}
@@ -353,9 +356,37 @@ func formatConfigGetText(
 		}
 	} else {
 		fmt.Fprintf(&sb, "Storage: %s\n", dashIfEmpty(string(storage.Mode)))
+		bucket, prefix, endpoint := storage.Bucket, storage.Prefix, storage.Endpoint
+		if settings.Storage != nil {
+			if bucket == "" {
+				bucket = settings.Storage.Bucket
+			}
+			if prefix == "" {
+				prefix = settings.Storage.Prefix
+			}
+			if endpoint == "" {
+				endpoint = settings.Storage.Endpoint
+			}
+		}
+		if bucket != "" || prefix != "" || endpoint != "" {
+			var parts []string
+			if bucket != "" {
+				parts = append(parts, "bucket="+bucket)
+			}
+			if prefix != "" {
+				parts = append(parts, "prefix="+prefix)
+			}
+			if endpoint != "" {
+				parts = append(parts, "endpoint="+endpoint)
+			}
+			fmt.Fprintf(&sb, "Saved storage target: %s\n", strings.Join(parts, ", "))
+		}
 	}
+	fmt.Fprintf(&sb, "Locked: %t\n", b.IsLocked())
 	fmt.Fprintf(&sb, "Default model: %s\n", dashIfEmpty(b.DefaultModel))
-	if len(settings.ExcludedReleaseWorkspaces) > 0 {
+	if len(settings.ExcludedReleaseWorkspaces) == 0 {
+		sb.WriteString("Excluded release workspaces: (none)\n")
+	} else {
 		fmt.Fprintf(&sb, "Excluded release workspaces: %s\n", strings.Join(settings.ExcludedReleaseWorkspaces, ", "))
 	}
 	if len(b.WorkspaceRoots) == 0 {
@@ -384,22 +415,37 @@ func formatConfigGetText(
 		}
 	}
 
-	sb.WriteString("\n## Columns\n")
-	sb.WriteString("ID | Label | Mode | State | MarksDone | RequiresApproval | Workflow | RejectTo | MaxRetries | Model | Gates\n")
+	fmt.Fprintf(&sb, "\n## Columns (%d)\n", len(b.Columns))
 	for _, col := range b.Columns {
-		fmt.Fprintf(&sb, "%s | %s | %s | %s | %t | %t | %s | %s | %d | %s | %s\n",
+		fmt.Fprintf(&sb, "\n### %s\n", col.ID)
+		fmt.Fprintf(&sb, "- id: %s | label: %s | mode: %s | state: %s\n",
 			col.ID,
 			col.Label,
 			col.Mode,
 			dashIfEmpty(string(col.State)),
+		)
+		fmt.Fprintf(&sb, "- marks_done: %t | requires_approval: %t\n",
 			col.MarksDone,
 			col.RequiresApproval,
-			dashIfEmpty(col.Workflow),
-			dashIfEmpty(col.RejectTo),
-			col.MaxRetries,
-			dashIfEmpty(col.Model),
-			formatGateList(col.Gates),
 		)
+		fmt.Fprintf(&sb, "- workflow: %s | model: %s | reject_to: %s\n",
+			dashIfEmpty(col.Workflow),
+			dashIfEmpty(col.Model),
+			dashIfEmpty(col.RejectTo),
+		)
+		fmt.Fprintf(&sb, "- max_retries: %d | max_parallel: %d | idle_timeout_sec: %d | hard_timeout_sec: %d\n",
+			col.MaxRetries,
+			col.MaxParallel,
+			col.IdleTimeoutSec,
+			col.HardTimeoutSec,
+		)
+		fmt.Fprintf(&sb, "- require_diff: %t | require_clean_git: %t | auto_merge: %t\n",
+			col.RequireDiff,
+			col.RequireCleanGit,
+			col.AutoMerge,
+		)
+		formatColumnGates(&sb, col.Gates)
+		formatColumnPrompt(&sb, col.Prompt)
 	}
 
 	fmt.Fprintf(&sb, "\n## Workflows (%d)\n", len(workflows))
@@ -553,22 +599,55 @@ func formatMiniAppsSummary(settings domain.Settings) string {
 	return fmt.Sprintf("%s (%s)", state, strings.Join(parts, ", "))
 }
 
-func formatGateList(gates []domain.GateCmd) string {
+func formatColumnGates(sb *strings.Builder, gates []domain.GateCmd) {
 	if len(gates) == 0 {
-		return "-"
+		sb.WriteString("- gates: (none)\n")
+		return
 	}
-	names := make([]string, 0, len(gates))
+	sb.WriteString("- gates:\n")
 	for _, g := range gates {
-		if name := strings.TrimSpace(g.Name); name != "" {
-			names = append(names, name)
-		} else if cmd := strings.TrimSpace(g.Command); cmd != "" {
-			names = append(names, cmd)
+		fmt.Fprintf(sb, "  - name: %s\n", g.Name)
+		if strings.Contains(g.Command, "\n") {
+			sb.WriteString("    command:\n")
+			for line := range strings.SplitSeq(g.Command, "\n") {
+				if line == "" {
+					sb.WriteByte('\n')
+				} else {
+					sb.WriteString("      ")
+					sb.WriteString(line)
+					sb.WriteByte('\n')
+				}
+			}
+		} else {
+			fmt.Fprintf(sb, "    command: %s\n", g.Command)
+		}
+		if g.Timeout > 0 {
+			fmt.Fprintf(sb, "    timeout: %d (%s)\n", int64(g.Timeout), g.Timeout.String())
+		} else {
+			sb.WriteString("    timeout: 0\n")
 		}
 	}
-	if len(names) == 0 {
-		return "-"
+}
+
+func formatColumnPrompt(sb *strings.Builder, prompt string) {
+	if prompt == "" {
+		sb.WriteString("- prompt: (none)\n")
+		return
 	}
-	return strings.Join(names, ", ")
+	if !strings.Contains(prompt, "\n") && prompt == strings.TrimSpace(prompt) && prompt != "(none)" {
+		fmt.Fprintf(sb, "- prompt: %s\n", prompt)
+		return
+	}
+	sb.WriteString("- prompt:\n")
+	for line := range strings.SplitSeq(prompt, "\n") {
+		if line == "" {
+			sb.WriteByte('\n')
+		} else {
+			sb.WriteString("    ")
+			sb.WriteString(line)
+			sb.WriteByte('\n')
+		}
+	}
 }
 
 func formatTime(t time.Time) string {

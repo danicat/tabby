@@ -350,7 +350,7 @@ func (s *Server) registerTools() error {
 
 	sdkmcp.AddTool(s.srv, &sdkmcp.Tool{
 		Name:        "tabby_config",
-		Description: "Read or configure Tabby settings, Google Cloud Storage backend (local, backup, or remote), columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, mini_apps, excluded_release_workspaces, enable_gcs_storage, storage, default_model, workspace_roots, locked, columns), backup_now, restore_backup, gc_blobs, create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
+		Description: "Read or configure Tabby settings, Google Cloud Storage backend (local, backup, or remote), columns, workflows, tags, reusable prompts, backend health, and orphan blob cleanup. Actions: get, update (theme, show_prompts, mini_apps, excluded_release_workspaces, enable_gcs_storage, storage, default_model, workspace_roots, locked, columns, column_patch), backup_now, restore_backup, gc_blobs, create_column, reorder_columns, health, list_workflows, save_workflow, delete_workflow, list_tags, save_tag, delete_tag, list_prompts, save_prompt, and delete_prompt.",
 		Meta:        modelAppMeta,
 	}, s.handleConfig)
 

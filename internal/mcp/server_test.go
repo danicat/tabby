@@ -1577,13 +1577,24 @@ func TestReadablePlainTextForAllReadTools(t *testing.T) {
 	cfgText := resultText(t, res)
 	for _, want := range []string{
 		"Theme: dark",
+		"Locked: true",
 		"Default model: gemini-4-neon",
+		"Excluded release workspaces: (none)",
 		"Workspace roots: " + wsRoot,
 		"Discovered workspaces (2):",
 		"paint-studio",
 		"tabby-demo",
-		"## Columns",
-		"in_progress | Execute | automatic | play | false | false | in_progress | ready | 5 | gemini-4-neon | unit-tests",
+		"## Columns (7)",
+		"### in_progress",
+		"- id: in_progress | label: Execute | mode: automatic | state: play",
+		"- marks_done: false | requires_approval: false",
+		"- workflow: in_progress | model: gemini-4-neon | reject_to: ready",
+		"- max_retries: 5 | max_parallel: 0 | idle_timeout_sec: 0 | hard_timeout_sec: 0",
+		"- require_diff: true | require_clean_git: true | auto_merge: false",
+		"  - name: unit-tests",
+		"    command: go test ./...",
+		"    timeout: 0",
+		"- prompt: (none)",
 		"## Workflows (",
 		"- custom_check: Custom Check",
 		"## Tags (",
@@ -1985,6 +1996,9 @@ func TestColdAgentSchemasPopulated(t *testing.T) {
 			}
 			if _, ok := schema.Properties["approved"]; !ok {
 				t.Errorf("tabby_config schema missing approved property")
+			}
+			if _, ok := schema.Properties["column_patch"]; !ok {
+				t.Errorf("tabby_config schema missing column_patch property")
 			}
 		}
 	}
