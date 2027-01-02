@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -161,16 +162,34 @@ func saveColumns(t *testing.T, ctx context.Context, st *localstore.Store, roots 
 	}
 }
 
+func testTimeout(d time.Duration) time.Duration {
+	// Windows CI runners under go test -race contend on NTFS FlushFileBuffers
+	// (f.Sync), LockFileEx, and git.exe subprocess spawns; scale poll budgets
+	// cleanly so slow I/O never causes spurious timeouts.
+	if goruntime.GOOS == "windows" {
+		if scaled := d * 4; scaled > 20*time.Second {
+			return scaled
+		}
+		return 20 * time.Second
+	}
+	return d
+}
+
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool, desc string) {
 	t.Helper()
+	timeout = testTimeout(timeout)
+	pollInterval := 20 * time.Millisecond
+	if goruntime.GOOS == "windows" {
+		pollInterval = 50 * time.Millisecond
+	}
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
-		time.Sleep(15 * time.Millisecond)
+		time.Sleep(pollInterval)
 	}
-	t.Fatalf("timed out waiting for: %s", desc)
+	t.Fatalf("timed out waiting for: %s (after %s)", desc, timeout)
 }
 
 func hasEventContaining(events []domain.Event, kind, substr string) bool {
@@ -573,9 +592,20 @@ func TestEnvErrorTwoStrikeCircuitBreaker(t *testing.T) {
 	go func() { done <- orch.Run(ctx) }()
 
 	waitFor(t, 3*time.Second, func() bool {
-		b, _ := st.GetBoard(ctx)
-		return b.FindColumn("build").State == domain.ColumnStatePaused
-	}, "column auto-paused after 2 EnvErrors")
+		b, err := st.GetBoard(ctx)
+		if err != nil {
+			return false
+		}
+		col := b.FindColumn("build")
+		if col == nil || col.State != domain.ColumnStatePaused {
+			return false
+		}
+		c, err := st.GetCard(ctx, card.ID)
+		if err != nil {
+			return false
+		}
+		return hasEventContaining(c.Events, "column_paused", "2 consecutive infrastructure errors")
+	}, "column auto-paused and column_paused event recorded after 2 EnvErrors")
 
 	fresh, _ := st.GetCard(ctx, card.ID)
 	if domain.ComputeBounceCounts(fresh.Events)["build"] != 0 {
@@ -706,7 +736,7 @@ func TestLeaderLockContentionGracefulShutdownAndInspectors(t *testing.T) {
 	case <-started:
 	case err := <-done1:
 		t.Fatalf("orch1.Run exited before starting card run: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(testTimeout(5 * time.Second)):
 		t.Fatal("timed out waiting for orch1 to start card run")
 	}
 

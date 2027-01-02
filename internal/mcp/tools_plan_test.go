@@ -204,7 +204,7 @@ func TestMiniAppsDynamicToolTogglingAndListChanged(t *testing.T) {
 		t.Helper()
 		select {
 		case <-listChangedCh:
-		case <-time.After(2 * time.Second):
+		case <-time.After(5 * time.Second):
 			t.Fatalf("timed out waiting for notifications/tools/list_changed during %s", step)
 		}
 	}

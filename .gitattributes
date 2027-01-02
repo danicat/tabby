@@ -1,0 +1,12 @@
+# Enforce LF line endings across all platforms so //go:embed templates,
+# Markdown workflows, YAML/JSON configs, and test fixtures never drift to CRLF
+# on Windows Git checkouts.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.mp4 binary
+*.ico binary

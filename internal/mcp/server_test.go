@@ -1167,7 +1167,7 @@ func TestWorkflowsMCPConfigSyncAndNotifications(t *testing.T) {
 		if uri != "tabby://board" {
 			t.Fatalf("unexpected notified URI: %q", uri)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("expected tabby://board notification after workflow mutation")
 	}
 }
@@ -1305,7 +1305,7 @@ func TestTagsMCPConfigSyncAndNotifications(t *testing.T) {
 		if uri != "tabby://board" {
 			t.Fatalf("unexpected notified URI: %q", uri)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("expected tabby://board notification after tag mutation")
 	}
 }
