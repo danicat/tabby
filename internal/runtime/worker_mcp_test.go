@@ -701,3 +701,268 @@ func TestWorkerMCPAttachmentLineageNormalization(t *testing.T) {
 		}
 	}
 }
+
+func fakeMP4Bytes(tag string) []byte {
+	// Include a valid ISO BMFF ftyp header with NUL bytes so PutBlob detects video/mp4
+	// and handleReadAttachment stages it as binary instead of inline UTF-8 text.
+	header := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x02, 0x00, 'i', 's', 'o', 'm', 'm', 'p', '4', '1'}
+	return append(header, []byte(tag)...)
+}
+
+func TestWorkerMCPReadAttachmentReturnsLatestRevision(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	st := newTestStore(t)
+	ws := t.TempDir()
+	saveColumns(t, ctx, st, []string{filepath.Dir(ws)}, []domain.Column{
+		{ID: "qa", Label: "QA", Mode: domain.ColumnModeAutomatic, State: domain.ColumnStatePlay, Prompt: "Verify latest attachment lookup."},
+		{ID: "done", Label: "Done", Mode: domain.ColumnModeManual, State: domain.ColumnStatePlay, MarksDone: true},
+	})
+
+	// Seed three binary showcase.mp4 revisions across card.Media and two rework events
+	// (including mixed casing on the newest revision).
+	mp4V1 := fakeMP4Bytes("showcase-revision-1")
+	mp4V2 := fakeMP4Bytes("showcase-revision-2-rework")
+	mp4V3 := fakeMP4Bytes("showcase-revision-3-latest-rework")
+	showcaseV1, err := st.PutBlob(ctx, "showcase.mp4", bytes.NewReader(mp4V1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	showcaseV2, err := st.PutBlob(ctx, "showcase.mp4", bytes.NewReader(mp4V2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	showcaseV3, err := st.PutBlob(ctx, "Showcase.MP4", bytes.NewReader(mp4V3))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a canonical showcase followed by a newer legacy-suffixed showcase revision
+	// in the same canonical lineage.
+	chibiV1Bytes := fakeMP4Bytes("chibiten-v1-stale")
+	chibiV2Bytes := fakeMP4Bytes("chibiten-v2-latest")
+	chibiV1, err := st.PutBlob(ctx, "chibiten-v0.4.0-showcase.mp4", bytes.NewReader(chibiV1Bytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chibiV2, err := st.PutBlob(ctx, "chibiten-v0.4.0-showcase_v2.mp4", bytes.NewReader(chibiV2Bytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed two revisions of a UTF-8 text deliverable across rework events.
+	reportV1, err := st.PutBlob(ctx, "report.md", strings.NewReader("# Report\nRevision 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reportV2, err := st.PutBlob(ctx, "report.md", strings.NewReader("# Report\nRevision 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Prepare a local file matching reportV1 bytes to test reverting to an earlier revision.
+	if err := os.WriteFile(filepath.Join(ws, "report.md"), []byte("# Report\nRevision 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	card, err := st.CreateCard(ctx, domain.CreateCard{
+		Title:       "Duplicate attachment revision lookup",
+		Description: "Verify task_attachment read returns newest revision by file_name.",
+		Column:      "qa",
+		Environment: &domain.Environment{Path: ws, Mode: domain.EnvModeFolder},
+		Media:       []domain.MediaRef{showcaseV1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendEvent(ctx, card.ID, domain.Event{
+		Author: domain.AuthorAgent, Kind: "moved", Body: "Execute pass 1",
+		Media: []domain.MediaRef{showcaseV2, chibiV1, reportV1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendEvent(ctx, card.ID, domain.Event{
+		Author: domain.AuthorAgent, Kind: "rejected", Body: "QA pass 1 requested rework",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendEvent(ctx, card.ID, domain.Event{
+		Author: domain.AuthorAgent, Kind: "moved", Body: "Execute pass 2",
+		Media: []domain.MediaRef{showcaseV3, chibiV2, reportV2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	readStagedFile := func(t *testing.T, text string) []byte {
+		t.Helper()
+		const marker = "at local path: "
+		idx := strings.Index(text, marker)
+		if idx < 0 {
+			t.Fatalf("expected staged path in response, got: %s", text)
+		}
+		stagedPath := strings.TrimSpace(text[idx+len(marker):])
+		data, err := os.ReadFile(stagedPath)
+		if err != nil {
+			t.Fatalf("read staged file %q: %v", stagedPath, err)
+		}
+		return data
+	}
+
+	fb := newFakeBackend(func(runCtx context.Context, spec backend.RunSpec, _ func(string, string)) backend.RunResult {
+		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "qa-worker", Version: "1.0.0"}, nil)
+		sess, err := client.Connect(runCtx, &sdkmcp.StreamableClientTransport{
+			Endpoint: spec.WorkerMCP.URL,
+			HTTPClient: &http.Client{
+				Transport: bearerRoundTripper{token: spec.WorkerMCP.BearerToken, base: http.DefaultTransport},
+			},
+		}, nil)
+		if err != nil {
+			return backend.RunResult{Err: err}
+		}
+		defer func() { _ = sess.Close() }()
+
+		callRead := func(args map[string]any) string {
+			args["action"] = "read"
+			res, callErr := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+				Name:      "task_attachment",
+				Arguments: args,
+			})
+			if callErr != nil || res.IsError {
+				t.Errorf("task_attachment read %v failed: res=%+v err=%v", args, res, callErr)
+				return ""
+			}
+			return res.Content[0].(*sdkmcp.TextContent).Text
+		}
+
+		// 0. task_read lists attachments newest-first so cold workers see latest revisions first.
+		trRes, trErr := sess.CallTool(runCtx, &sdkmcp.CallToolParams{Name: "task_read", Arguments: map[string]any{}})
+		if trErr != nil || trRes.IsError {
+			t.Errorf("task_read failed: res=%+v err=%v", trRes, trErr)
+		} else {
+			var parsed struct {
+				Attachments []domain.MediaRef `json:"attachments"`
+			}
+			if uErr := json.Unmarshal([]byte(trRes.Content[0].(*sdkmcp.TextContent).Text), &parsed); uErr != nil {
+				t.Errorf("unmarshal task_read output: %v", uErr)
+			} else {
+				var showcaseOrder []string
+				for _, a := range parsed.Attachments {
+					if strings.EqualFold(a.FileName, "showcase.mp4") {
+						showcaseOrder = append(showcaseOrder, a.BlobID)
+					}
+				}
+				wantOrder := []string{showcaseV3.BlobID, showcaseV2.BlobID, showcaseV1.BlobID}
+				if strings.Join(showcaseOrder, ",") != strings.Join(wantOrder, ",") {
+					t.Errorf("task_read showcase attachment order = %v, want newest-first %v", showcaseOrder, wantOrder)
+				}
+			}
+		}
+
+		// 1. Lookup by file_name (case-insensitive) returns latest showcase.mp4 revision (v3).
+		for _, queryName := range []string{"showcase.mp4", "SHOWCASE.MP4", "  showcase.mp4  "} {
+			txt := callRead(map[string]any{"file_name": queryName})
+			if !strings.Contains(txt, showcaseV3.BlobID) {
+				t.Errorf("read(%q) = %q, want latest blob_id %s", queryName, txt, showcaseV3.BlobID)
+			} else if got := readStagedFile(t, txt); !bytes.Equal(got, mp4V3) {
+				t.Errorf("read(%q) bytes mismatch: got %q, want %q", queryName, got, mp4V3)
+			}
+		}
+
+		// 2. Explicit blob_id lookup retrieves older revisions cleanly (and overrides file_name).
+		txtV1 := callRead(map[string]any{"blob_id": showcaseV1.BlobID})
+		if !strings.Contains(txtV1, showcaseV1.BlobID) {
+			t.Errorf("read(blob_id=%s) = %q, want v1 blob_id", showcaseV1.BlobID, txtV1)
+		} else if got := readStagedFile(t, txtV1); !bytes.Equal(got, mp4V1) {
+			t.Errorf("read(blob_id=%s) bytes mismatch: got %q, want %q", showcaseV1.BlobID, got, mp4V1)
+		}
+
+		txtV2 := callRead(map[string]any{"blob_id": showcaseV2.BlobID, "file_name": "showcase.mp4"})
+		if !strings.Contains(txtV2, showcaseV2.BlobID) {
+			t.Errorf("read(blob_id=%s, file_name=showcase.mp4) = %q, want v2 blob_id", showcaseV2.BlobID, txtV2)
+		} else if got := readStagedFile(t, txtV2); !bytes.Equal(got, mp4V2) {
+			t.Errorf("read(blob_id=%s) bytes mismatch: got %q, want %q", showcaseV2.BlobID, got, mp4V2)
+		}
+
+		// Unknown explicit blob_id must fail closed instead of falling back to file_name.
+		missRes, missErr := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "read", "blob_id": "nonexistent.mp4", "file_name": "showcase.mp4"},
+		})
+		if missErr != nil || !missRes.IsError {
+			t.Errorf("expected error for unknown explicit blob_id, got res=%+v err=%v", missRes, missErr)
+		}
+
+		// 3. Canonical showcase lookup returns newer suffixed revision in the same lineage,
+		// while explicit blob_id still fetches the older canonical blob.
+		txtChibiLatest := callRead(map[string]any{"file_name": "chibiten-v0.4.0-showcase.mp4"})
+		if !strings.Contains(txtChibiLatest, chibiV2.BlobID) {
+			t.Errorf("read(chibiten-v0.4.0-showcase.mp4) = %q, want latest lineage blob_id %s", txtChibiLatest, chibiV2.BlobID)
+		} else if got := readStagedFile(t, txtChibiLatest); !bytes.Equal(got, chibiV2Bytes) {
+			t.Errorf("read(chibiten-v0.4.0-showcase.mp4) bytes mismatch: got %q, want %q", got, chibiV2Bytes)
+		}
+		txtChibiOld := callRead(map[string]any{"blob_id": chibiV1.BlobID})
+		if !strings.Contains(txtChibiOld, chibiV1.BlobID) {
+			t.Errorf("read(blob_id=%s) = %q, want older chibiV1 blob_id", chibiV1.BlobID, txtChibiOld)
+		}
+
+		// 4. Inline text deliverable returns newest revision (v2), explicit blob_id returns v1,
+		// and re-attaching v1 bytes promotes v1 back to the latest revision (and deduplicates repeat attach).
+		if txt := callRead(map[string]any{"file_name": "report.md"}); !strings.Contains(txt, "Revision 2") {
+			t.Errorf("read(report.md) = %q, want Revision 2", txt)
+		}
+		if txt := callRead(map[string]any{"blob_id": reportV1.BlobID}); !strings.Contains(txt, "Revision 1") {
+			t.Errorf("read(blob_id=%s) = %q, want Revision 1", reportV1.BlobID, txt)
+		}
+		attRes, attErr := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "attach", "path": "report.md"},
+		})
+		if attErr != nil || attRes.IsError {
+			t.Errorf("re-attach reverted report.md failed: res=%+v err=%v", attRes, attErr)
+		}
+		dupRes, dupErr := sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_attachment",
+			Arguments: map[string]any{"action": "attach", "path": "report.md"},
+		})
+		if dupErr != nil || dupRes.IsError || !strings.Contains(dupRes.Content[0].(*sdkmcp.TextContent).Text, "already attached") {
+			t.Errorf("expected repeat attach of reverted report.md to deduplicate, got res=%+v err=%v", dupRes, dupErr)
+		}
+		if txt := callRead(map[string]any{"file_name": "report.md"}); !strings.Contains(txt, "Revision 1") {
+			t.Errorf("read(report.md) after revert attach = %q, want Revision 1", txt)
+		}
+		if txt := callRead(map[string]any{"blob_id": reportV2.BlobID}); !strings.Contains(txt, "Revision 2") {
+			t.Errorf("read(blob_id=%s) after revert attach = %q, want Revision 2", reportV2.BlobID, txt)
+		}
+
+		_, _ = sess.CallTool(runCtx, &sdkmcp.CallToolParams{
+			Name:      "task_finish",
+			Arguments: map[string]any{"outcome": "advance", "summary": "Verified latest attachment revision resolution."},
+		})
+		return backend.RunResult{}
+	})
+
+	wtMgr, err := localbe.NewWorktreeManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch, err := runtime.New(runtime.Config{
+		Repo: st, Backend: fb, Workspace: wtMgr,
+		LeaderLockPath: filepath.Join(t.TempDir(), "leader.lock"),
+		TickInterval:   20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- orch.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor(t, 5*time.Second, func() bool {
+		c, err := st.GetCard(ctx, card.ID)
+		return err == nil && c.Column == "done"
+	}, "card advances after verifying attachment revision lookup")
+}

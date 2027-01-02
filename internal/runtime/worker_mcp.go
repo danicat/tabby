@@ -313,6 +313,9 @@ func (s *workerSession) buildMCPServer() *sdkmcp.Server {
 	return srv
 }
 
+// collectCardAttachments returns all distinct card attachments ordered newest-first:
+// current-run attachments (newest to oldest), then card.Events (which stores events
+// chronologically oldest to newest, walked in reverse), then initial card.Media.
 func (s *workerSession) collectCardAttachments(card domain.Card) []domain.MediaRef {
 	seen := make(map[string]bool)
 	var out []domain.MediaRef
@@ -373,6 +376,48 @@ func (s *workerSession) handleTaskAttachment(ctx context.Context, _ *sdkmcp.Call
 	}
 }
 
+// resolveAttachmentTarget picks the target attachment from a newest-first slice.
+// Explicit blob_id lookups always match any exact revision; file_name lookups return
+// the newest matching revision (resolving canonical showcase names across legacy
+// suffixed revisions in the same lineage).
+func resolveAttachmentTarget(atts []domain.MediaRef, wantBlob, rawFileName string) *domain.MediaRef {
+	if wantBlob != "" {
+		for i := range atts {
+			if atts[i].BlobID == wantBlob {
+				return &atts[i]
+			}
+		}
+		return nil
+	}
+	wantName := strings.ToLower(strings.TrimSpace(rawFileName))
+	if wantName == "" {
+		return nil
+	}
+	wantKey := domain.CanonicalAttachmentKey(rawFileName)
+	if wantKey != "" && wantName == wantKey {
+		for i := range atts {
+			if strings.ToLower(strings.TrimSpace(atts[i].FileName)) == wantName ||
+				domain.CanonicalAttachmentKey(atts[i].FileName) == wantKey {
+				return &atts[i]
+			}
+		}
+		return nil
+	}
+	for i := range atts {
+		if strings.ToLower(strings.TrimSpace(atts[i].FileName)) == wantName {
+			return &atts[i]
+		}
+	}
+	if wantKey != "" {
+		for i := range atts {
+			if domain.CanonicalAttachmentKey(atts[i].FileName) == wantKey {
+				return &atts[i]
+			}
+		}
+	}
+	return nil
+}
+
 func (s *workerSession) handleReadAttachment(ctx context.Context, in taskAttachmentInput) (*sdkmcp.CallToolResult, any, error) {
 	card, err := s.orch.cfg.Repo.GetCard(ctx, s.cardID)
 	if err != nil {
@@ -384,26 +429,7 @@ func (s *workerSession) handleReadAttachment(ctx context.Context, in taskAttachm
 	if wantBlob == "" && wantName == "" {
 		return workerErrResult("Provide blob_id or file_name to read an attachment."), nil, nil
 	}
-	var target *domain.MediaRef
-	for i := range atts {
-		if wantBlob != "" && atts[i].BlobID == wantBlob {
-			target = &atts[i]
-			break
-		}
-		if wantBlob == "" && strings.ToLower(atts[i].FileName) == wantName {
-			target = &atts[i]
-			break
-		}
-	}
-	if target == nil && wantBlob == "" {
-		wantKey := domain.CanonicalAttachmentKey(in.FileName)
-		for i := range atts {
-			if domain.CanonicalAttachmentKey(atts[i].FileName) == wantKey {
-				target = &atts[i]
-				break
-			}
-		}
-	}
+	target := resolveAttachmentTarget(atts, wantBlob, in.FileName)
 	if target == nil {
 		return workerErrResult("Attachment not found on task %s.", s.cardID), nil, nil
 	}
@@ -528,20 +554,26 @@ func (s *workerSession) handleAttachFile(ctx context.Context, in taskAttachmentI
 	existing := s.collectCardAttachments(card)
 	displayName, normNote := domain.ResolveCanonicalAttachmentName(displayName, existing)
 	nameKey := strings.ToLower(displayName)
+	canonKey := domain.CanonicalAttachmentKey(displayName)
 	for _, prev := range existing {
-		if strings.ToLower(strings.TrimSpace(prev.FileName)) == nameKey && prev.SizeBytes == info.Size() {
-			if s.orch.blobMatchesSHA256(ctx, prev.BlobID, sum) {
-				msg := fmt.Sprintf("Attachment %s (%d bytes) is already attached to %s with identical content (blob_id: %s).", prev.FileName, prev.SizeBytes, s.cardID, prev.BlobID)
-				if normNote != "" {
-					msg += " " + normNote
-				}
-				return &sdkmcp.CallToolResult{
-					Content: []sdkmcp.Content{
-						&sdkmcp.TextContent{Text: msg},
-					},
-				}, nil, nil
-			}
+		prevName := strings.ToLower(strings.TrimSpace(prev.FileName))
+		if prevName != nameKey && (canonKey == "" || domain.CanonicalAttachmentKey(prev.FileName) != canonKey) {
+			continue
 		}
+		if prevName == nameKey && prev.SizeBytes == info.Size() && s.orch.blobMatchesSHA256(ctx, prev.BlobID, sum) {
+			msg := fmt.Sprintf("Attachment %s (%d bytes) is already attached to %s with identical content (blob_id: %s).", prev.FileName, prev.SizeBytes, s.cardID, prev.BlobID)
+			if normNote != "" {
+				msg += " " + normNote
+			}
+			return &sdkmcp.CallToolResult{
+				Content: []sdkmcp.Content{
+					&sdkmcp.TextContent{Text: msg},
+				},
+			}, nil, nil
+		}
+		// Only deduplicate against the latest revision in this lineage so reverting
+		// to an earlier revision's bytes still records it as the new latest attachment.
+		break
 	}
 
 	f, err := os.Open(realPath)
@@ -555,16 +587,13 @@ func (s *workerSession) handleAttachFile(ctx context.Context, in taskAttachmentI
 	}
 
 	s.mu.Lock()
-	alreadyInRun := false
-	for _, prev := range s.attachments {
-		if prev.BlobID == ref.BlobID {
-			alreadyInRun = true
+	for i, prev := range s.attachments {
+		if prev.BlobID == ref.BlobID && strings.EqualFold(strings.TrimSpace(prev.FileName), strings.TrimSpace(ref.FileName)) {
+			s.attachments = append(s.attachments[:i], s.attachments[i+1:]...)
 			break
 		}
 	}
-	if !alreadyInRun {
-		s.attachments = append(s.attachments, ref)
-	}
+	s.attachments = append(s.attachments, ref)
 	s.mu.Unlock()
 
 	msg := fmt.Sprintf("Attached %s (%s, %d bytes, blob_id: %s) to %s.", ref.FileName, ref.MimeType, ref.SizeBytes, ref.BlobID, s.cardID)
