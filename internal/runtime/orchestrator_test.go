@@ -2129,7 +2129,7 @@ func TestLocalOnlyWorktreeAutoMergeOnMarksDone(t *testing.T) {
 			t.Fatalf("expected primary repo clean after merge abort, got clean=%v out=%q err=%v", clean, statusOut, err)
 		}
 		gotBase, err := os.ReadFile(filepath.Join(repo, "base.txt"))
-		if err != nil || string(gotBase) != "main version\n" {
+		if err != nil || strings.ReplaceAll(string(gotBase), "\r\n", "\n") != "main version\n" {
 			t.Fatalf("expected primary base.txt unchanged, got %q err=%v", string(gotBase), err)
 		}
 		if _, err := os.Stat(wt.WorktreePath(card.ID)); err != nil {
